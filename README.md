@@ -17,11 +17,14 @@ Sistema web para equipes organizarem tarefas, arquivos, anotações e referênci
 - classificação automática por extensão: imagens, textos, Excel/planilhas, Photoshop, Illustrator, vetores, documentos, apresentações, vídeos, áudios, compactados e outros;
 - visualização de imagens e download protegido por login;
 - storyboard visual por tarefa, inspirado no fluxo do PureRef;
-- imagens, arquivos e notas adesivas que podem ser arrastados e redimensionados;
-- rotação livre das imagens por uma alça visual, com ajuste preciso de 15° usando Shift;
-- botões para girar a imagem 90° para a esquerda ou para a direita;
+- imagens soltas no painel, sem cartão ou legenda permanente, além de arquivos e notas adesivas que podem ser arrastados e redimensionados;
+- menu flutuante acima da imagem selecionada com nome, formato, tamanho, download e controles de rotação;
+- rotação livre das imagens por controle de ângulo e botões de 90° para a esquerda ou para a direita;
 - zoom, movimentação do painel, enquadramento e organização automática;
 - modo **Caneta**, que congela o conteúdo ao fundo e permite desenhar por cima;
+- camada da Caneta cobrindo toda a área visível, independentemente do zoom ou da posição do painel;
+- círculo, quadrado e seta dentro da Caneta, escolhendo apenas a cor;
+- formas vetoriais persistentes em uma camada separada dos traços livres;
 - pincel com cor, espessura e opacidade geral;
 - degradê com cor inicial, cor final, direção de 0° a 360° e intensidade;
 - opacidade individual da cor inicial e da cor final;

@@ -9,6 +9,7 @@
     const viewport = app.querySelector("[data-board-viewport]");
     const world = app.querySelector("[data-board-world]");
     const itemsLayer = app.querySelector("[data-board-items]");
+    const shapeLayer = app.querySelector("[data-shape-layer]");
     const drawingCanvas = app.querySelector("[data-drawing-layer]");
     const context = drawingCanvas.getContext("2d");
     const emptyState = app.querySelector("[data-board-empty]");
@@ -20,22 +21,31 @@
     const minimapCanvas = minimap?.querySelector("canvas");
     const minimapContext = minimapCanvas?.getContext("2d");
     const minimapViewport = minimap?.querySelector("span");
+    const imageMenu = app.querySelector("[data-image-menu]");
+    const imageMenuName = app.querySelector("[data-image-name]");
+    const imageMenuMeta = app.querySelector("[data-image-meta]");
+    const imageMenuDownload = app.querySelector("[data-image-download]");
+    const imageRotation = app.querySelector("[data-image-rotation]");
+    const imageRotationOutput = app.querySelector("[data-image-rotation-output]");
 
-    const WORLD_WIDTH = 6000;
-    const WORLD_HEIGHT = 4000;
     const MIN_SCALE = 0.12;
     const MAX_SCALE = 4;
     const state = {
         items: data.items.map(normalizeItem),
         strokes: data.strokes.map(normalizeStroke),
+        shapes: (data.shapes || []).map(normalizeShape),
         mode: "select",
+        drawTool: "freehand",
         selectedId: null,
         view: { x: 35, y: 35, scale: 1 },
         interaction: null,
         currentStroke: null,
+        currentShape: null,
         layoutTimer: null,
         spacePressed: false,
         drawFrame: null,
+        canvasPixelRatio: 1,
+        minimapMap: null,
     };
 
     function normalizeItem(item) {
@@ -48,6 +58,7 @@
             height: Number(item.height ?? 180),
             z_index: Number(item.z_index ?? 1),
             rotation: Number(item.rotation ?? 0),
+            aspect_ratio: Number(item.aspect_ratio || 0) || null,
         };
     }
 
@@ -63,6 +74,18 @@
             start_opacity: Number(stroke.start_opacity ?? 1),
             end_opacity: Number(stroke.end_opacity ?? 1),
             points: Array.isArray(stroke.points) ? stroke.points : [],
+        };
+    }
+
+    function normalizeShape(shape) {
+        return {
+            ...shape,
+            id: shape.id ? Number(shape.id) : null,
+            x1: Number(shape.x1 ?? 0),
+            y1: Number(shape.y1 ?? 0),
+            x2: Number(shape.x2 ?? 0),
+            y2: Number(shape.y2 ?? 0),
+            stroke_width: Number(shape.stroke_width ?? 4),
         };
     }
 
@@ -97,7 +120,22 @@
     function applyView() {
         world.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.scale})`;
         zoomLabel.textContent = `${Math.round(state.view.scale * 100)}%`;
-        drawMinimap();
+        renderShapes();
+        updateImageMenu();
+        requestRedraw();
+    }
+
+    function resizeDrawingCanvas() {
+        const rect = viewport.getBoundingClientRect();
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        const width = Math.max(1, Math.round(rect.width * ratio));
+        const height = Math.max(1, Math.round(rect.height * ratio));
+        state.canvasPixelRatio = ratio;
+        if (drawingCanvas.width !== width || drawingCanvas.height !== height) {
+            drawingCanvas.width = width;
+            drawingCanvas.height = height;
+            requestRedraw();
+        }
     }
 
     function worldPoint(clientX, clientY) {
@@ -123,12 +161,27 @@
                 element.append(paragraph);
             } else {
                 if (item.preview_url) {
+                    element.classList.add("board-file-image");
                     const imageBox = document.createElement("div");
                     imageBox.className = "board-image";
                     const image = document.createElement("img");
-                    image.src = item.preview_url;
                     image.alt = item.original_name || "Imagem de referência";
                     image.draggable = false;
+                    image.addEventListener("load", () => {
+                        if (!image.naturalWidth || !image.naturalHeight) return;
+                        item.aspect_ratio = image.naturalWidth / image.naturalHeight;
+                        item.natural_width = image.naturalWidth;
+                        item.natural_height = image.naturalHeight;
+                        const fittedHeight = clamp(item.width / item.aspect_ratio, 70, 2400);
+                        if (Math.abs(item.height - fittedHeight) > 1) {
+                            item.height = fittedHeight;
+                            setItemStyle(element, item);
+                            queueLayoutSave();
+                            drawMinimap();
+                        }
+                        updateImageMenu();
+                    });
+                    image.src = item.preview_url;
                     imageBox.append(image);
                     element.append(imageBox);
                 } else {
@@ -138,36 +191,25 @@
                     extension.textContent = (item.extension || "ARQ").slice(0, 4).toUpperCase();
                     placeholder.append(extension);
                     element.append(placeholder);
+                    const caption = document.createElement("div");
+                    caption.className = "board-file-caption";
+                    const name = document.createElement("strong");
+                    name.textContent = item.original_name || "Arquivo";
+                    name.title = item.original_name || "Arquivo";
+                    const download = document.createElement("a");
+                    download.href = item.download_url;
+                    download.textContent = "↓";
+                    download.title = "Baixar arquivo";
+                    download.addEventListener("pointerdown", (event) => event.stopPropagation());
+                    caption.append(name, download);
+                    element.append(caption);
                 }
-                const caption = document.createElement("div");
-                caption.className = "board-file-caption";
-                const name = document.createElement("strong");
-                name.textContent = item.original_name || "Arquivo";
-                name.title = item.original_name || "Arquivo";
-                const download = document.createElement("a");
-                download.href = item.download_url;
-                download.textContent = "↓";
-                download.title = "Baixar arquivo";
-                download.addEventListener("pointerdown", (event) => event.stopPropagation());
-                caption.append(name, download);
-                element.append(caption);
             }
 
             const resize = document.createElement("span");
             resize.className = "resize-handle";
             resize.dataset.resizeHandle = "true";
             element.append(resize);
-            if (item.item_type === "file") {
-                const rotationHandle = document.createElement("span");
-                rotationHandle.className = "rotation-handle";
-                rotationHandle.dataset.rotationHandle = "true";
-                rotationHandle.title = "Arraste para rotacionar. Segure Shift para ajustar de 15° em 15°.";
-                const rotationValue = document.createElement("span");
-                rotationValue.className = "rotation-value";
-                rotationValue.dataset.rotationValue = "true";
-                rotationValue.textContent = `${Math.round(item.rotation || 0)}°`;
-                element.append(rotationHandle, rotationValue);
-            }
             element.addEventListener("pointerdown", startItemInteraction);
             itemsLayer.append(element);
         });
@@ -183,8 +225,55 @@
         element.style.height = `${item.height}px`;
         element.style.zIndex = String(item.z_index);
         element.style.transform = `rotate(${item.rotation || 0}deg)`;
-        const rotationValue = element.querySelector("[data-rotation-value]");
-        if (rotationValue) rotationValue.textContent = `${Math.round(item.rotation || 0)}°`;
+        if (item.id === state.selectedId && element.isConnected) updateImageMenu();
+    }
+
+    function formatBoardBytes(value) {
+        let size = Number(value || 0);
+        const units = ["B", "KB", "MB", "GB"];
+        let unit = 0;
+        while (size >= 1024 && unit < units.length - 1) {
+            size /= 1024;
+            unit += 1;
+        }
+        return unit === 0 ? `${Math.round(size)} ${units[unit]}` : `${size.toFixed(1)} ${units[unit]}`;
+    }
+
+    function updateImageMenu() {
+        const item = itemById(state.selectedId);
+        const element = item ? itemsLayer.querySelector(`[data-item-id="${item.id}"]`) : null;
+        if (!item?.preview_url || !element || state.mode !== "select") {
+            imageMenu.hidden = true;
+            return;
+        }
+
+        imageMenuName.textContent = item.original_name || "Imagem";
+        imageMenuName.title = item.original_name || "Imagem";
+        const dimensions = item.natural_width && item.natural_height
+            ? `${item.natural_width} × ${item.natural_height} px`
+            : `${Math.round(item.width)} × ${Math.round(item.height)}`;
+        imageMenuMeta.textContent = `${(item.extension || "imagem").toUpperCase()} · ${formatBoardBytes(item.size_bytes)} · ${dimensions}`;
+        imageMenuDownload.href = item.download_url || item.preview_url;
+        imageMenuDownload.setAttribute("download", item.original_name || "imagem");
+        imageRotation.value = String(Math.round(normalizeAngle(item.rotation || 0)));
+        imageRotationOutput.textContent = `${Math.round(item.rotation || 0)}°`;
+        imageMenu.hidden = false;
+
+        const viewportRect = viewport.getBoundingClientRect();
+        const itemRect = element.getBoundingClientRect();
+        const menuWidth = imageMenu.offsetWidth;
+        const menuHeight = imageMenu.offsetHeight;
+        const left = clamp(
+            itemRect.left - viewportRect.left + itemRect.width / 2,
+            menuWidth / 2 + 8,
+            viewportRect.width - menuWidth / 2 - 8,
+        );
+        const opensBelow = itemRect.top - viewportRect.top < menuHeight + 18;
+        imageMenu.classList.toggle("below", opensBelow);
+        imageMenu.style.left = `${left}px`;
+        imageMenu.style.top = opensBelow
+            ? `${itemRect.bottom - viewportRect.top + 12}px`
+            : `${itemRect.top - viewportRect.top - 12}px`;
     }
 
     function updateSelection() {
@@ -196,6 +285,7 @@
         app.querySelectorAll("[data-rotate-left], [data-rotate-right]").forEach((button) => {
             button.disabled = !canRotate;
         });
+        updateImageMenu();
     }
 
     function selectItem(id, bringForward = true) {
@@ -276,7 +366,9 @@
             interaction.item.y = interaction.startY + (event.clientY - interaction.startClientY) / state.view.scale;
         } else if (interaction.type === "resize") {
             interaction.item.width = clamp(interaction.startWidth + (event.clientX - interaction.startClientX) / state.view.scale, 90, 2400);
-            interaction.item.height = clamp(interaction.startHeight + (event.clientY - interaction.startClientY) / state.view.scale, 70, 2400);
+            interaction.item.height = interaction.item.aspect_ratio
+                ? clamp(interaction.item.width / interaction.item.aspect_ratio, 70, 2400)
+                : clamp(interaction.startHeight + (event.clientY - interaction.startClientY) / state.view.scale, 70, 2400);
         } else if (interaction.type === "rotate") {
             const pointer = worldPoint(event.clientX, event.clientY);
             const currentPointerAngle = Math.atan2(pointer.y - interaction.centerY, pointer.x - interaction.centerX) * 180 / Math.PI;
@@ -316,7 +408,15 @@
         const icon = document.createElement("span");
         icon.textContent = descriptions[mode][0];
         modeIndicator.append(icon, document.createTextNode(` ${descriptions[mode][1]}`));
-        if (mode === "pen") selectItem(null, false);
+        if (mode === "pen") {
+            selectItem(null, false);
+        } else {
+            state.currentStroke = null;
+            state.currentShape = null;
+            renderShapes();
+            requestRedraw();
+        }
+        updateImageMenu();
         viewport.focus({ preventScroll: true });
     }
 
@@ -372,6 +472,15 @@
         zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, newScale);
     }
 
+    function shapeBounds(shape) {
+        return {
+            minimumX: Math.min(shape.x1, shape.x2),
+            minimumY: Math.min(shape.y1, shape.y2),
+            maximumX: Math.max(shape.x1, shape.x2),
+            maximumY: Math.max(shape.y1, shape.y2),
+        };
+    }
+
     function contentBounds() {
         let minimumX = Infinity, minimumY = Infinity, maximumX = -Infinity, maximumY = -Infinity;
         state.items.forEach((item) => {
@@ -386,6 +495,13 @@
             maximumX = Math.max(maximumX, x);
             maximumY = Math.max(maximumY, y);
         }));
+        state.shapes.forEach((shape) => {
+            const bounds = shapeBounds(shape);
+            minimumX = Math.min(minimumX, bounds.minimumX);
+            minimumY = Math.min(minimumY, bounds.minimumY);
+            maximumX = Math.max(maximumX, bounds.maximumX);
+            maximumY = Math.max(maximumY, bounds.maximumY);
+        });
         if (!Number.isFinite(minimumX)) return null;
         return { minimumX, minimumY, maximumX, maximumY, width: Math.max(1, maximumX - minimumX), height: Math.max(1, maximumY - minimumY) };
     }
@@ -437,7 +553,7 @@
     }
 
     function updateEmptyState() {
-        emptyState.hidden = state.items.length > 0 || state.strokes.length > 0;
+        emptyState.hidden = state.items.length > 0 || state.strokes.length > 0 || state.shapes.length > 0;
     }
 
     function drawMinimap() {
@@ -447,21 +563,110 @@
         minimapContext.clearRect(0, 0, width, height);
         minimapContext.fillStyle = "#1b2327";
         minimapContext.fillRect(0, 0, width, height);
-        const sx = width / WORLD_WIDTH;
-        const sy = height / WORLD_HEIGHT;
+
+        const viewportRect = viewport.getBoundingClientRect();
+        const visible = {
+            left: -state.view.x / state.view.scale,
+            top: -state.view.y / state.view.scale,
+            width: viewportRect.width / state.view.scale,
+            height: viewportRect.height / state.view.scale,
+        };
+        visible.right = visible.left + visible.width;
+        visible.bottom = visible.top + visible.height;
+
+        let minimumX = visible.left;
+        let minimumY = visible.top;
+        let maximumX = visible.right;
+        let maximumY = visible.bottom;
+        state.items.forEach((item) => {
+            minimumX = Math.min(minimumX, item.x);
+            minimumY = Math.min(minimumY, item.y);
+            maximumX = Math.max(maximumX, item.x + item.width);
+            maximumY = Math.max(maximumY, item.y + item.height);
+        });
+        state.strokes.forEach((stroke) => stroke.points.forEach(([x, y]) => {
+            minimumX = Math.min(minimumX, x);
+            minimumY = Math.min(minimumY, y);
+            maximumX = Math.max(maximumX, x);
+            maximumY = Math.max(maximumY, y);
+        }));
+        [...state.shapes, ...(state.currentShape ? [state.currentShape] : [])].forEach((shape) => {
+            const bounds = shapeBounds(shape);
+            minimumX = Math.min(minimumX, bounds.minimumX);
+            minimumY = Math.min(minimumY, bounds.minimumY);
+            maximumX = Math.max(maximumX, bounds.maximumX);
+            maximumY = Math.max(maximumY, bounds.maximumY);
+        });
+
+        const contentWidth = Math.max(1, maximumX - minimumX);
+        const contentHeight = Math.max(1, maximumY - minimumY);
+        const padding = Math.max(120, Math.max(contentWidth, contentHeight) * 0.04);
+        minimumX -= padding;
+        minimumY -= padding;
+        maximumX += padding;
+        maximumY += padding;
+        const overviewWidth = maximumX - minimumX;
+        const overviewHeight = maximumY - minimumY;
+        const mapScale = Math.min((width - 8) / overviewWidth, (height - 8) / overviewHeight);
+        const offsetX = (width - overviewWidth * mapScale) / 2;
+        const offsetY = (height - overviewHeight * mapScale) / 2;
+        state.minimapMap = { minimumX, minimumY, mapScale, offsetX, offsetY };
+
+        const mapX = (value) => offsetX + (value - minimumX) * mapScale;
+        const mapY = (value) => offsetY + (value - minimumY) * mapScale;
+        state.strokes.forEach((stroke) => {
+            if (stroke.points.length < 2) return;
+            minimapContext.save();
+            minimapContext.globalAlpha = 0.7;
+            minimapContext.strokeStyle = stroke.color || "#d96d65";
+            minimapContext.lineWidth = 1;
+            minimapContext.beginPath();
+            minimapContext.moveTo(mapX(stroke.points[0][0]), mapY(stroke.points[0][1]));
+            for (let index = 1; index < stroke.points.length; index += 1) {
+                minimapContext.lineTo(mapX(stroke.points[index][0]), mapY(stroke.points[index][1]));
+            }
+            minimapContext.stroke();
+            minimapContext.restore();
+        });
         state.items.forEach((item) => {
             minimapContext.fillStyle = item.item_type === "text" ? "#d8c970" : item.preview_url ? "#5793a2" : "#6d7a80";
-            minimapContext.fillRect(item.x * sx, item.y * sy, Math.max(2, item.width * sx), Math.max(2, item.height * sy));
+            minimapContext.fillRect(mapX(item.x), mapY(item.y), Math.max(2, item.width * mapScale), Math.max(2, item.height * mapScale));
         });
-        const rect = viewport.getBoundingClientRect();
-        const worldLeft = -state.view.x / state.view.scale;
-        const worldTop = -state.view.y / state.view.scale;
-        const visibleWidth = rect.width / state.view.scale;
-        const visibleHeight = rect.height / state.view.scale;
-        minimapViewport.style.left = `${clamp(worldLeft * sx, 0, width)}px`;
-        minimapViewport.style.top = `${clamp(worldTop * sy, 0, height)}px`;
-        minimapViewport.style.width = `${clamp(visibleWidth * sx, 3, width)}px`;
-        minimapViewport.style.height = `${clamp(visibleHeight * sy, 3, height)}px`;
+        [...state.shapes, ...(state.currentShape ? [state.currentShape] : [])].forEach((shape) => {
+            minimapContext.save();
+            minimapContext.strokeStyle = shape.color || "#e4493f";
+            minimapContext.fillStyle = shape.color || "#e4493f";
+            minimapContext.lineWidth = 1.2;
+            const startX = mapX(shape.x1), startY = mapY(shape.y1);
+            const endX = mapX(shape.x2), endY = mapY(shape.y2);
+            if (shape.shape_type === "circle") {
+                const bounds = shapeBounds(shape);
+                minimapContext.beginPath();
+                minimapContext.ellipse(
+                    mapX((bounds.minimumX + bounds.maximumX) / 2),
+                    mapY((bounds.minimumY + bounds.maximumY) / 2),
+                    Math.max(1, (bounds.maximumX - bounds.minimumX) * mapScale / 2),
+                    Math.max(1, (bounds.maximumY - bounds.minimumY) * mapScale / 2),
+                    0, 0, Math.PI * 2,
+                );
+                minimapContext.stroke();
+            } else if (shape.shape_type === "square") {
+                minimapContext.strokeRect(startX, startY, endX - startX, endY - startY);
+            } else {
+                minimapContext.beginPath();
+                minimapContext.moveTo(startX, startY);
+                minimapContext.lineTo(endX, endY);
+                minimapContext.stroke();
+                minimapContext.beginPath();
+                minimapContext.arc(endX, endY, 2, 0, Math.PI * 2);
+                minimapContext.fill();
+            }
+            minimapContext.restore();
+        });
+        minimapViewport.style.left = `${clamp(mapX(visible.left), 0, width)}px`;
+        minimapViewport.style.top = `${clamp(mapY(visible.top), 0, height)}px`;
+        minimapViewport.style.width = `${clamp(visible.width * mapScale, 3, width)}px`;
+        minimapViewport.style.height = `${clamp(visible.height * mapScale, 3, height)}px`;
     }
 
     async function addNote(content, color) {
@@ -498,6 +703,95 @@
         } catch (error) {
             window.alert(error.message);
         }
+    }
+
+    const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+    function svgElement(name, attributes) {
+        const element = document.createElementNS(SVG_NAMESPACE, name);
+        Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
+        return element;
+    }
+
+    function screenPoint(x, y) {
+        return {
+            x: x * state.view.scale + state.view.x,
+            y: y * state.view.scale + state.view.y,
+        };
+    }
+
+    function renderShape(shape, isPreview = false) {
+        const color = shape.color || "#e4493f";
+        const strokeWidth = clamp(Number(shape.stroke_width || 4), 1, 16);
+        const start = screenPoint(shape.x1, shape.y1);
+        const end = screenPoint(shape.x2, shape.y2);
+        const common = {
+            stroke: color,
+            "stroke-width": strokeWidth,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            fill: "none",
+            opacity: isPreview ? 0.82 : 1,
+        };
+
+        if (shape.shape_type === "circle") {
+            const left = Math.min(start.x, end.x);
+            const top = Math.min(start.y, end.y);
+            return svgElement("ellipse", {
+                ...common,
+                cx: left + Math.abs(end.x - start.x) / 2,
+                cy: top + Math.abs(end.y - start.y) / 2,
+                rx: Math.abs(end.x - start.x) / 2,
+                ry: Math.abs(end.y - start.y) / 2,
+            });
+        }
+        if (shape.shape_type === "square") {
+            return svgElement("rect", {
+                ...common,
+                x: Math.min(start.x, end.x),
+                y: Math.min(start.y, end.y),
+                width: Math.abs(end.x - start.x),
+                height: Math.abs(end.y - start.y),
+            });
+        }
+
+        const group = svgElement("g", { opacity: isPreview ? 0.82 : 1 });
+        const deltaX = end.x - start.x;
+        const deltaY = end.y - start.y;
+        const length = Math.max(0.001, Math.hypot(deltaX, deltaY));
+        const unitX = deltaX / length;
+        const unitY = deltaY / length;
+        const headLength = clamp(length * 0.24, 9, 17);
+        const headWidth = headLength * 0.52;
+        const baseX = end.x - unitX * headLength;
+        const baseY = end.y - unitY * headLength;
+        group.append(
+            svgElement("line", { ...common, opacity: 1, x1: start.x, y1: start.y, x2: end.x, y2: end.y }),
+            svgElement("polygon", {
+                points: `${end.x},${end.y} ${baseX - unitY * headWidth},${baseY + unitX * headWidth} ${baseX + unitY * headWidth},${baseY - unitX * headWidth}`,
+                fill: color,
+            }),
+        );
+        return group;
+    }
+
+    function renderShapes() {
+        const rect = viewport.getBoundingClientRect();
+        shapeLayer.setAttribute("viewBox", `0 0 ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+        shapeLayer.replaceChildren();
+        state.shapes.forEach((shape) => shapeLayer.append(renderShape(shape)));
+        if (state.currentShape) shapeLayer.append(renderShape(state.currentShape, true));
+    }
+
+    function constrainedShapePoint(shape, point) {
+        if (!["circle", "square"].includes(shape.shape_type)) return point;
+        const deltaX = point.x - shape.x1;
+        const deltaY = point.y - shape.y1;
+        const side = Math.max(Math.abs(deltaX), Math.abs(deltaY));
+        return {
+            x: shape.x1 + side * (deltaX < 0 ? -1 : 1),
+            y: shape.y1 + side * (deltaY < 0 ? -1 : 1),
+        };
     }
 
     function hexToRgb(hex) {
@@ -567,9 +861,20 @@
 
     function redrawStrokes() {
         state.drawFrame = null;
-        context.clearRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        const ratio = state.canvasPixelRatio;
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+        context.setTransform(
+            ratio * state.view.scale,
+            0,
+            0,
+            ratio * state.view.scale,
+            ratio * state.view.x,
+            ratio * state.view.y,
+        );
         state.strokes.forEach(drawStroke);
         if (state.currentStroke) drawStroke(state.currentStroke);
+        context.setTransform(1, 0, 0, 1, 0, 0);
         drawMinimap();
     }
 
@@ -591,6 +896,10 @@
         gradientControls: app.querySelector("[data-gradient-controls]"),
         preview: app.querySelector("[data-brush-preview]"),
     };
+    const drawToolButtons = [...app.querySelectorAll("[data-draw-tool]")];
+    const drawToolLabel = app.querySelector("[data-draw-tool-label]");
+    const colorLabel = app.querySelector("[data-color-label]");
+    const undoLabel = app.querySelector("[data-undo-label]");
 
     function gradientEnabled() {
         return brush.gradientToggle.getAttribute("aria-checked") === "true";
@@ -610,6 +919,28 @@
         };
     }
 
+    function setDrawTool(tool) {
+        if (!["freehand", "circle", "square", "arrow"].includes(tool)) return;
+        state.drawTool = tool;
+        state.currentStroke = null;
+        state.currentShape = null;
+        const labels = {
+            freehand: "Pincel livre",
+            circle: "Círculo",
+            square: "Quadrado",
+            arrow: "Seta",
+        };
+        drawToolButtons.forEach((button) => button.classList.toggle("active", button.dataset.drawTool === tool));
+        brushPanel.classList.toggle("shape-mode", tool !== "freehand");
+        drawToolLabel.textContent = labels[tool];
+        colorLabel.textContent = tool === "freehand" ? "Cor inicial" : "Cor da forma";
+        undoLabel.textContent = tool === "freehand" ? "Desfazer traço" : "Desfazer forma";
+        brush.gradientControls.hidden = tool !== "freehand" || !gradientEnabled();
+        renderShapes();
+        requestRedraw();
+        updateBrushUI();
+    }
+
     function updateBrushUI() {
         app.querySelector("[data-width-output]").textContent = `${brush.width.value} px`;
         app.querySelector("[data-opacity-output]").textContent = `${brush.opacity.value}%`;
@@ -620,23 +951,47 @@
         app.querySelector("[data-angle-arrow]").style.transform = `rotate(${brush.angle.value}deg)`;
         const startAlpha = Number(brush.startOpacity.value) / 100 * Number(brush.opacity.value) / 100;
         const endAlpha = Number(brush.endOpacity.value) / 100 * Number(brush.opacity.value) / 100;
-        brush.preview.style.width = `${clamp(Number(brush.width.value), 12, 34)}px`;
-        brush.preview.style.height = `${clamp(Number(brush.width.value), 12, 34)}px`;
+        const previewSize = state.drawTool === "freehand" ? clamp(Number(brush.width.value), 12, 34) : 27;
+        brush.preview.style.width = `${previewSize}px`;
+        brush.preview.style.height = `${previewSize}px`;
         brush.preview.style.opacity = "1";
-        brush.preview.style.background = gradientEnabled()
+        brush.preview.style.borderRadius = state.drawTool === "square" ? "5px" : "50%";
+        brush.preview.style.background = state.drawTool === "freehand" && gradientEnabled()
             ? `linear-gradient(${Number(brush.angle.value) + 90}deg, ${rgba(brush.color.value, startAlpha)}, ${rgba(brush.endColor.value, endAlpha)})`
-            : rgba(brush.color.value, startAlpha);
+            : rgba(brush.color.value, state.drawTool === "freehand" ? startAlpha : 1);
     }
 
     function startDrawing(event) {
         if (state.mode !== "pen" || state.spacePressed || event.button !== 0) return;
         event.preventDefault();
         const point = worldPoint(event.clientX, event.clientY);
-        state.currentStroke = { ...brushSettings(), points: [[point.x, point.y]], pointerId: event.pointerId };
+        if (state.drawTool === "freehand") {
+            state.currentStroke = { ...brushSettings(), points: [[point.x, point.y]], pointerId: event.pointerId };
+        } else {
+            state.currentShape = {
+                shape_type: state.drawTool,
+                color: brush.color.value,
+                x1: point.x,
+                y1: point.y,
+                x2: point.x,
+                y2: point.y,
+                stroke_width: 4,
+                pointerId: event.pointerId,
+            };
+            renderShapes();
+        }
         drawingCanvas.setPointerCapture(event.pointerId);
     }
 
     function continueDrawing(event) {
+        if (state.currentShape && state.currentShape.pointerId === event.pointerId) {
+            const next = constrainedShapePoint(state.currentShape, worldPoint(event.clientX, event.clientY));
+            state.currentShape.x2 = next.x;
+            state.currentShape.y2 = next.y;
+            renderShapes();
+            requestRedraw();
+            return;
+        }
         if (!state.currentStroke || state.currentStroke.pointerId !== event.pointerId) return;
         const point = worldPoint(event.clientX, event.clientY);
         const previous = state.currentStroke.points[state.currentStroke.points.length - 1];
@@ -646,6 +1001,35 @@
     }
 
     async function finishDrawing(event) {
+        if (state.currentShape && state.currentShape.pointerId === event.pointerId) {
+            const completed = normalizeShape(state.currentShape);
+            delete completed.pointerId;
+            state.currentShape = null;
+            renderShapes();
+            if (Math.hypot(completed.x2 - completed.x1, completed.y2 - completed.y1) * state.view.scale < 4) {
+                requestRedraw();
+                return;
+            }
+            state.shapes.push(completed);
+            updateEmptyState();
+            renderShapes();
+            requestRedraw();
+            markSaving();
+            try {
+                const result = await api(data.urls.add_shape, { method: "POST", body: JSON.stringify(completed) });
+                Object.assign(completed, normalizeShape(result));
+                markSaved();
+                updateEmptyState();
+            } catch (error) {
+                state.shapes = state.shapes.filter((shape) => shape !== completed);
+                updateEmptyState();
+                renderShapes();
+                requestRedraw();
+                markSaveError();
+                window.alert(error.message);
+            }
+            return;
+        }
         if (!state.currentStroke || state.currentStroke.pointerId !== event.pointerId) return;
         const completed = { ...state.currentStroke };
         delete completed.pointerId;
@@ -655,6 +1039,7 @@
             return;
         }
         state.strokes.push(completed);
+        updateEmptyState();
         requestRedraw();
         markSaving();
         try {
@@ -664,6 +1049,7 @@
             updateEmptyState();
         } catch (error) {
             state.strokes = state.strokes.filter((stroke) => stroke !== completed);
+            updateEmptyState();
             requestRedraw();
             markSaveError();
             window.alert(error.message);
@@ -671,6 +1057,34 @@
     }
 
     async function undoStroke() {
+        if (state.currentShape) {
+            state.currentShape = null;
+            renderShapes();
+            requestRedraw();
+            return;
+        }
+        if (state.drawTool !== "freehand") {
+            const shape = state.shapes[state.shapes.length - 1];
+            if (!shape) return;
+            state.shapes.pop();
+            renderShapes();
+            requestRedraw();
+            updateEmptyState();
+            if (!shape.id) return;
+            const url = data.urls.delete_shape.replace(/\/0\/delete$/, `/${shape.id}/delete`);
+            markSaving();
+            try {
+                await api(url, { method: "POST", body: "{}" });
+                markSaved();
+            } catch (error) {
+                state.shapes.push(shape);
+                renderShapes();
+                requestRedraw();
+                markSaveError();
+                window.alert(error.message);
+            }
+            return;
+        }
         if (state.currentStroke) {
             state.currentStroke = null;
             requestRedraw();
@@ -732,17 +1146,31 @@
     zoomLabel.addEventListener("click", () => centerZoom(1));
     app.querySelector("[data-fit-board]").addEventListener("click", fitContent);
     app.querySelector("[data-auto-arrange]").addEventListener("click", autoArrange);
-    app.querySelector("[data-rotate-left]").addEventListener("click", () => rotateSelected(-90));
-    app.querySelector("[data-rotate-right]").addEventListener("click", () => rotateSelected(90));
+    app.querySelectorAll("[data-rotate-left], [data-image-rotate-left]").forEach((button) => button.addEventListener("click", () => rotateSelected(-90)));
+    app.querySelectorAll("[data-rotate-right], [data-image-rotate-right]").forEach((button) => button.addEventListener("click", () => rotateSelected(90)));
     app.querySelector("[data-add-note]").addEventListener("click", openNoteDialog);
     app.querySelector("[data-empty-add-note]").addEventListener("click", openNoteDialog);
     app.querySelector("[data-delete-selected]").addEventListener("click", deleteSelected);
     app.querySelector("[data-undo-stroke]").addEventListener("click", undoStroke);
+    drawToolButtons.forEach((button) => button.addEventListener("click", () => setDrawTool(button.dataset.drawTool)));
+
+    imageMenu.addEventListener("pointerdown", (event) => event.stopPropagation());
+    app.querySelector("[data-image-menu-close]").addEventListener("click", () => selectItem(null, false));
+    imageRotation.addEventListener("input", () => {
+        const item = itemById(state.selectedId);
+        if (!item?.preview_url) return;
+        item.rotation = normalizeAngle(Number(imageRotation.value));
+        const element = itemsLayer.querySelector(`[data-item-id="${item.id}"]`);
+        if (element) setItemStyle(element, item);
+        imageRotationOutput.textContent = `${Math.round(item.rotation)}°`;
+        queueLayoutSave();
+        drawMinimap();
+    });
 
     brush.gradientToggle.addEventListener("click", () => {
         const enabled = !gradientEnabled();
         brush.gradientToggle.setAttribute("aria-checked", String(enabled));
-        brush.gradientControls.hidden = !enabled;
+        brush.gradientControls.hidden = state.drawTool !== "freehand" || !enabled;
         updateBrushUI();
     });
     [brush.color, brush.endColor, brush.width, brush.opacity, brush.startOpacity, brush.endOpacity, brush.angle, brush.intensity]
@@ -757,7 +1185,10 @@
         } else if (event.key.toLowerCase() === "v") setMode("select");
         else if (event.key.toLowerCase() === "h") setMode("hand");
         else if (event.key.toLowerCase() === "p") setMode("pen");
-        else if (event.key === "Escape") setMode("select");
+        else if (event.key === "Escape") {
+            if (state.mode === "select" && state.selectedId !== null) selectItem(null, false);
+            else setMode("select");
+        }
         else if ((event.key === "Delete" || event.key === "Backspace") && state.mode === "select") deleteSelected();
         else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && state.mode === "pen") {
             event.preventDefault();
@@ -771,23 +1202,34 @@
             if (state.interaction?.type === "pan") state.interaction = null;
         }
     });
-    window.addEventListener("resize", applyView);
+    function handleViewportResize() {
+        resizeDrawingCanvas();
+        applyView();
+    }
+    window.addEventListener("resize", handleViewportResize);
+    if ("ResizeObserver" in window) new ResizeObserver(handleViewportResize).observe(viewport);
 
     minimap?.addEventListener("pointerdown", (event) => {
+        if (!state.minimapMap) return;
         const rect = minimap.getBoundingClientRect();
-        const targetX = ((event.clientX - rect.left) / rect.width) * WORLD_WIDTH;
-        const targetY = ((event.clientY - rect.top) / rect.height) * WORLD_HEIGHT;
+        const localX = (event.clientX - rect.left) * minimapCanvas.width / rect.width;
+        const localY = (event.clientY - rect.top) * minimapCanvas.height / rect.height;
+        const { minimumX, minimumY, mapScale, offsetX, offsetY } = state.minimapMap;
+        const targetX = minimumX + (localX - offsetX) / mapScale;
+        const targetY = minimumY + (localY - offsetY) / mapScale;
         const viewportRect = viewport.getBoundingClientRect();
         state.view.x = viewportRect.width / 2 - targetX * state.view.scale;
         state.view.y = viewportRect.height / 2 - targetY * state.view.scale;
         applyView();
     });
 
+    resizeDrawingCanvas();
     renderItems();
-    redrawStrokes();
-    updateBrushUI();
+    renderShapes();
+    setDrawTool("freehand");
+    requestRedraw();
     window.requestAnimationFrame(() => {
-        if (state.items.length || state.strokes.length) fitContent();
+        if (state.items.length || state.strokes.length || state.shapes.length) fitContent();
         else applyView();
     });
 })();

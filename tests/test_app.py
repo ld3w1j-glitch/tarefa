@@ -17,7 +17,7 @@ os.environ["UPLOAD_DIR"] = str(Path(TEST_ROOT.name) / "uploads")
 os.environ["SECRET_KEY"] = "test-secret-key"
 os.environ["COOKIE_SECURE"] = "0"
 
-from app import app, get_db  # noqa: E402
+from app import app, clean_stroke_points, get_db  # noqa: E402
 
 
 class ApplicationFlowTest(unittest.TestCase):
@@ -31,6 +31,10 @@ class ApplicationFlowTest(unittest.TestCase):
             return session["csrf_token"]
 
     def test_complete_team_task_and_storyboard_flow(self):
+        self.assertEqual(
+            clean_stroke_points([[15000, 9000], [18000, 12000]]),
+            [[15000.0, 9000.0], [18000.0, 12000.0]],
+        )
         response = self.client.get("/setup")
         self.assertEqual(response.status_code, 200)
 
@@ -151,11 +155,30 @@ class ApplicationFlowTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsInstance(response.get_json()["id"], int)
 
+        response = self.client.post(
+            f"/tasks/{task_id}/board/shapes",
+            json={
+                "shape_type": "circle",
+                "color": "#22c55e",
+                "x1": 12000,
+                "y1": 8500,
+                "x2": 12600,
+                "y2": 9100,
+                "stroke_width": 4,
+            },
+            headers={"X-CSRF-Token": self.csrf()},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.get_json()["id"], int)
+
         response = self.client.get(f"/tasks/{task_id}/board")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Caneta".encode(), response.data)
         self.assertIn("Opacidade final".encode(), response.data)
         self.assertIn(b"data-rotate-right", response.data)
+        self.assertIn(b'data-draw-tool="circle"', response.data)
+        self.assertIn("Camada separada de formas".encode(), response.data)
+        self.assertIn(b"data-image-menu", response.data)
         self.assertIn(b"gradient_intensity", response.data)
 
         with app.app_context():
@@ -163,6 +186,10 @@ class ApplicationFlowTest(unittest.TestCase):
             stroke = database.execute("SELECT * FROM board_strokes").fetchone()
             self.assertEqual(stroke["gradient_enabled"], 1)
             self.assertAlmostEqual(stroke["end_opacity"], 0.25)
+            shape = database.execute("SELECT * FROM board_shapes").fetchone()
+            self.assertEqual(shape["shape_type"], "circle")
+            self.assertEqual(shape["color"], "#22c55e")
+            self.assertEqual(shape["x1"], 12000)
             saved_note = database.execute("SELECT * FROM board_items WHERE id = ?", (note_id,)).fetchone()
             self.assertEqual(saved_note["x"], 550)
             saved_image = database.execute("SELECT * FROM board_items WHERE id = ?", (image_board_id,)).fetchone()
@@ -187,6 +214,7 @@ class ApplicationFlowTest(unittest.TestCase):
         with app.app_context():
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)
+            self.assertEqual(get_db().execute("SELECT COUNT(*) FROM board_shapes").fetchone()[0], 0)
         self.assertFalse(task_upload_folder.exists())
 
 

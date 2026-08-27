@@ -110,6 +110,7 @@ CATEGORY_EXTENSIONS = {
 }
 
 PREVIEWABLE_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "bmp"}
+BOARD_COORD_LIMIT = 1_000_000
 
 
 def now_local():
@@ -258,12 +259,29 @@ def init_db():
             FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
         );
 
+        CREATE TABLE IF NOT EXISTS board_shapes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL,
+            shape_type TEXT NOT NULL CHECK(shape_type IN ('circle', 'square', 'arrow')),
+            color TEXT NOT NULL,
+            x1 REAL NOT NULL,
+            y1 REAL NOT NULL,
+            x2 REAL NOT NULL,
+            y2 REAL NOT NULL,
+            stroke_width REAL NOT NULL DEFAULT 4,
+            created_by INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+            FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
+        );
+
         CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
         CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
         CREATE INDEX IF NOT EXISTS idx_files_task ON files(task_id);
         CREATE INDEX IF NOT EXISTS idx_notes_task ON notes(task_id);
         CREATE INDEX IF NOT EXISTS idx_board_items_task ON board_items(task_id);
         CREATE INDEX IF NOT EXISTS idx_board_strokes_task ON board_strokes(task_id);
+        CREATE INDEX IF NOT EXISTS idx_board_shapes_task ON board_shapes(task_id);
         """
     )
     database.commit()
@@ -891,6 +909,10 @@ def task_board(task_id):
         "SELECT * FROM board_strokes WHERE task_id = ? ORDER BY id",
         (task_id,),
     ).fetchall()
+    shapes = database.execute(
+        "SELECT * FROM board_shapes WHERE task_id = ? ORDER BY id",
+        (task_id,),
+    ).fetchall()
 
     board_items = []
     for row in rows:
@@ -917,6 +939,7 @@ def task_board(task_id):
         task=task,
         board_items=board_items,
         board_strokes=board_strokes,
+        board_shapes=[dict(row) for row in shapes],
     )
 
 
@@ -932,8 +955,8 @@ def add_board_text(task_id):
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
         color = "#fff1a8"
     try:
-        position_x = max(-4000, min(10000, float(payload.get("x", 160))))
-        position_y = max(-4000, min(8000, float(payload.get("y", 160))))
+        position_x = max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, float(payload.get("x", 160))))
+        position_y = max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, float(payload.get("y", 160))))
     except (TypeError, ValueError):
         return jsonify(error="Posição da nota inválida."), 400
     database = get_db()
@@ -1002,7 +1025,8 @@ def save_board_layout(task_id):
             continue
         if not all(math.isfinite(value) for value in values):
             continue
-        x, y = max(-4000, min(10000, values[0])), max(-4000, min(8000, values[1]))
+        x = max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, values[0]))
+        y = max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, values[1]))
         width = max(90, min(2400, values[2]))
         height = max(70, min(2400, values[3]))
         z_index = max(1, min(100000, int(values[4])))
@@ -1050,7 +1074,10 @@ def clean_stroke_points(raw_points):
             return None
         if not math.isfinite(x) or not math.isfinite(y):
             return None
-        clean.append([round(max(-4000, min(10000, x)), 2), round(max(-4000, min(8000, y)), 2)])
+        clean.append([
+            round(max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, x)), 2),
+            round(max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, y)), 2),
+        ])
     return clean
 
 
@@ -1112,6 +1139,77 @@ def delete_board_stroke(task_id, stroke_id):
     task_or_404(task_id)
     cursor = get_db().execute(
         "DELETE FROM board_strokes WHERE id = ? AND task_id = ?", (stroke_id, task_id)
+    )
+    get_db().commit()
+    if cursor.rowcount == 0:
+        abort(404)
+    return jsonify(ok=True)
+
+
+@app.post("/tasks/<int:task_id>/board/shapes")
+@login_required
+def add_board_shape(task_id):
+    task_or_404(task_id)
+    payload = request.get_json(silent=True) or {}
+    shape_type = str(payload.get("shape_type", ""))
+    color = str(payload.get("color", "#e4493f"))
+    if shape_type not in {"circle", "square", "arrow"}:
+        return jsonify(error="Selecione uma forma válida."), 400
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return jsonify(error="Cor da forma inválida."), 400
+
+    try:
+        coordinates = [float(payload[key]) for key in ("x1", "y1", "x2", "y2")]
+        stroke_width = max(1, min(16, float(payload.get("stroke_width", 4))))
+    except (KeyError, TypeError, ValueError):
+        return jsonify(error="Posição da forma inválida."), 400
+    if not all(math.isfinite(value) for value in [*coordinates, stroke_width]):
+        return jsonify(error="Posição da forma inválida."), 400
+    x1, y1, x2, y2 = [
+        round(max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, value)), 2)
+        for value in coordinates
+    ]
+    if math.hypot(x2 - x1, y2 - y1) < 1:
+        return jsonify(error="Arraste para definir o tamanho da forma."), 400
+
+    cursor = get_db().execute(
+        """
+        INSERT INTO board_shapes
+            (task_id, shape_type, color, x1, y1, x2, y2, stroke_width, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            task_id,
+            shape_type,
+            color,
+            x1,
+            y1,
+            x2,
+            y2,
+            stroke_width,
+            g.user["id"],
+            to_db_datetime(now_local()),
+        ),
+    )
+    get_db().commit()
+    return jsonify(
+        id=cursor.lastrowid,
+        shape_type=shape_type,
+        color=color,
+        x1=x1,
+        y1=y1,
+        x2=x2,
+        y2=y2,
+        stroke_width=stroke_width,
+    )
+
+
+@app.post("/tasks/<int:task_id>/board/shapes/<int:shape_id>/delete")
+@login_required
+def delete_board_shape(task_id, shape_id):
+    task_or_404(task_id)
+    cursor = get_db().execute(
+        "DELETE FROM board_shapes WHERE id = ? AND task_id = ?", (shape_id, task_id)
     )
     get_db().commit()
     if cursor.rowcount == 0:

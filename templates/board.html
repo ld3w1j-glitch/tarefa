@@ -39,8 +39,14 @@
     </header>
 
     <section class="brush-panel" data-brush-panel hidden>
-        <div class="brush-panel-title"><span class="brush-preview" data-brush-preview></span><div><strong>Pincel</strong><small>O fundo está congelado</small></div></div>
-        <label class="brush-control color-control"><span>Cor inicial</span><input type="color" value="#e4493f" data-brush-color></label>
+        <div class="brush-panel-title"><span class="brush-preview" data-brush-preview></span><div><strong data-draw-tool-label>Pincel livre</strong><small>O fundo está congelado</small></div></div>
+        <div class="draw-tool-group" role="group" aria-label="Tipo de desenho">
+            <button class="draw-tool active" type="button" data-draw-tool="freehand" title="Desenho livre" aria-label="Desenho livre">〰</button>
+            <button class="draw-tool" type="button" data-draw-tool="circle" title="Círculo" aria-label="Círculo">○</button>
+            <button class="draw-tool" type="button" data-draw-tool="square" title="Quadrado" aria-label="Quadrado">□</button>
+            <button class="draw-tool" type="button" data-draw-tool="arrow" title="Seta" aria-label="Seta">➜</button>
+        </div>
+        <label class="brush-control color-control"><span data-color-label>Cor inicial</span><input type="color" value="#e4493f" data-brush-color></label>
         <label class="brush-control range-control"><span>Espessura <output data-width-output>6 px</output></span><input type="range" min="1" max="80" value="6" data-brush-width></label>
         <label class="brush-control range-control"><span>Opacidade geral <output data-opacity-output>100%</output></span><input type="range" min="5" max="100" value="100" data-brush-opacity></label>
         <button class="gradient-toggle" type="button" role="switch" aria-checked="false" data-gradient-toggle><span></span> Degradê</button>
@@ -51,15 +57,27 @@
             <label class="brush-control range-control angle-control"><span>Direção <output data-angle-output>0°</output></span><span class="angle-row"><i data-angle-arrow>→</i><input type="range" min="0" max="359" value="0" data-gradient-angle></span></label>
             <label class="brush-control range-control"><span>Intensidade <output data-intensity-output>100%</output></span><input type="range" min="0" max="100" value="100" data-gradient-intensity></label>
         </div>
-        <button class="tool-button undo-stroke" type="button" data-undo-stroke title="Desfazer último traço"><span>↶</span> Desfazer traço</button>
+        <button class="tool-button undo-stroke" type="button" data-undo-stroke title="Desfazer último desenho"><span>↶</span> <b data-undo-label>Desfazer traço</b></button>
+        <span class="shape-layer-hint">Camada de formas separada</span>
         <span class="pen-hint">Esc para sair da Caneta</span>
     </section>
 
     <div class="board-viewport" data-board-viewport tabindex="0" aria-label="Área do storyboard">
         <div class="board-world" data-board-world>
             <div class="board-items" data-board-items></div>
-            <canvas class="drawing-layer" width="6000" height="4000" data-drawing-layer aria-label="Camada de desenho"></canvas>
         </div>
+        <svg class="shape-layer" data-shape-layer aria-label="Camada separada de formas" role="img"></svg>
+        <canvas class="drawing-layer" width="1" height="1" data-drawing-layer aria-label="Camada de desenho em toda a área visível"></canvas>
+        <aside class="image-menu" data-image-menu hidden aria-label="Informações e ações da imagem">
+            <div class="image-menu-info"><strong data-image-name></strong><span data-image-meta></span></div>
+            <div class="image-menu-actions">
+                <button type="button" data-image-rotate-left title="Girar 90° para a esquerda" aria-label="Girar 90° para a esquerda">↶</button>
+                <label class="image-rotation-control" title="Ângulo da imagem"><input type="range" min="-180" max="180" step="1" value="0" data-image-rotation><output data-image-rotation-output>0°</output></label>
+                <button type="button" data-image-rotate-right title="Girar 90° para a direita" aria-label="Girar 90° para a direita">↷</button>
+                <a data-image-download title="Baixar imagem">↓ <span>Baixar</span></a>
+                <button type="button" data-image-menu-close title="Fechar menu" aria-label="Fechar menu">×</button>
+            </div>
+        </aside>
         <div class="board-empty" data-board-empty hidden>
             <span>▧</span><strong>Seu storyboard está vazio</strong><p>Adicione arquivos na tarefa ou crie uma nota adesiva.</p><button class="button button-primary" type="button" data-empty-add-note>Criar nota</button>
         </div>
@@ -87,12 +105,15 @@
         'csrf_token': csrf_token,
         'items': board_items,
         'strokes': board_strokes,
+        'shapes': board_shapes,
         'urls': {
             'layout': url_for('save_board_layout', task_id=task['id']),
             'add_text': url_for('add_board_text', task_id=task['id']),
             'delete_item': url_for('delete_board_item', task_id=task['id'], item_id=0),
             'add_stroke': url_for('add_board_stroke', task_id=task['id']),
-            'delete_stroke': url_for('delete_board_stroke', task_id=task['id'], stroke_id=0)
+            'delete_stroke': url_for('delete_board_stroke', task_id=task['id'], stroke_id=0),
+            'add_shape': url_for('add_board_shape', task_id=task['id']),
+            'delete_shape': url_for('delete_board_shape', task_id=task['id'], shape_id=0)
         }
     }|tojson }}</script>
 </main>
