@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import uuid
 from datetime import datetime
@@ -767,6 +768,25 @@ def update_task_status(task_id):
     get_db().commit()
     flash("Status atualizado.", "success")
     return redirect(request.referrer or url_for("task_detail", task_id=task_id))
+
+
+@app.post("/tasks/<int:task_id>/delete")
+@admin_required
+def delete_completed_task(task_id):
+    task = task_or_404(task_id)
+    if task["status"] != "realizada":
+        abort(400, description="Somente tarefas marcadas como realizadas podem ser removidas.")
+
+    database = get_db()
+    database.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    database.commit()
+
+    task_folder = Path(app.config["UPLOAD_DIR"]) / f"task_{task_id}"
+    if task_folder.exists():
+        shutil.rmtree(task_folder, ignore_errors=True)
+
+    flash("Tarefa realizada removida com todos os arquivos, anotações e itens do storyboard.", "success")
+    return redirect(url_for("dashboard"))
 
 
 @app.post("/tasks/<int:task_id>/notes")

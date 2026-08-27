@@ -70,6 +70,10 @@
         return Math.max(minimum, Math.min(maximum, value));
     }
 
+    function normalizeAngle(value) {
+        return ((value + 180) % 360 + 360) % 360 - 180;
+    }
+
     function api(url, options = {}) {
         return fetch(url, {
             credentials: "same-origin",
@@ -153,6 +157,17 @@
             resize.className = "resize-handle";
             resize.dataset.resizeHandle = "true";
             element.append(resize);
+            if (item.item_type === "file") {
+                const rotationHandle = document.createElement("span");
+                rotationHandle.className = "rotation-handle";
+                rotationHandle.dataset.rotationHandle = "true";
+                rotationHandle.title = "Arraste para rotacionar. Segure Shift para ajustar de 15° em 15°.";
+                const rotationValue = document.createElement("span");
+                rotationValue.className = "rotation-value";
+                rotationValue.dataset.rotationValue = "true";
+                rotationValue.textContent = `${Math.round(item.rotation || 0)}°`;
+                element.append(rotationHandle, rotationValue);
+            }
             element.addEventListener("pointerdown", startItemInteraction);
             itemsLayer.append(element);
         });
@@ -168,11 +183,18 @@
         element.style.height = `${item.height}px`;
         element.style.zIndex = String(item.z_index);
         element.style.transform = `rotate(${item.rotation || 0}deg)`;
+        const rotationValue = element.querySelector("[data-rotation-value]");
+        if (rotationValue) rotationValue.textContent = `${Math.round(item.rotation || 0)}°`;
     }
 
     function updateSelection() {
         itemsLayer.querySelectorAll("[data-item-id]").forEach((element) => {
             element.classList.toggle("selected", Number(element.dataset.itemId) === state.selectedId);
+        });
+        const selected = itemById(state.selectedId);
+        const canRotate = selected?.item_type === "file";
+        app.querySelectorAll("[data-rotate-left], [data-rotate-right]").forEach((button) => {
+            button.disabled = !canRotate;
         });
     }
 
@@ -199,8 +221,12 @@
         if (!item) return;
         selectItem(item.id);
         element.setPointerCapture(event.pointerId);
+        const isRotation = Boolean(event.target.dataset.rotationHandle) && item.item_type === "file";
+        const pointer = worldPoint(event.clientX, event.clientY);
+        const centerX = item.x + item.width / 2;
+        const centerY = item.y + item.height / 2;
         state.interaction = {
-            type: event.target.dataset.resizeHandle ? "resize" : "move",
+            type: isRotation ? "rotate" : event.target.dataset.resizeHandle ? "resize" : "move",
             pointerId: event.pointerId,
             element,
             item,
@@ -210,6 +236,10 @@
             startY: item.y,
             startWidth: item.width,
             startHeight: item.height,
+            startRotation: item.rotation || 0,
+            startPointerAngle: Math.atan2(pointer.y - centerY, pointer.x - centerX) * 180 / Math.PI,
+            centerX,
+            centerY,
         };
     }
 
@@ -247,6 +277,13 @@
         } else if (interaction.type === "resize") {
             interaction.item.width = clamp(interaction.startWidth + (event.clientX - interaction.startClientX) / state.view.scale, 90, 2400);
             interaction.item.height = clamp(interaction.startHeight + (event.clientY - interaction.startClientY) / state.view.scale, 70, 2400);
+        } else if (interaction.type === "rotate") {
+            const pointer = worldPoint(event.clientX, event.clientY);
+            const currentPointerAngle = Math.atan2(pointer.y - interaction.centerY, pointer.x - interaction.centerX) * 180 / Math.PI;
+            let rotation = normalizeAngle(interaction.startRotation + currentPointerAngle - interaction.startPointerAngle);
+            if (event.shiftKey) rotation = Math.round(rotation / 15) * 15;
+            interaction.item.rotation = rotation;
+            interaction.element.classList.add("rotating");
         }
         setItemStyle(interaction.element, interaction.item);
         markSaving();
@@ -255,7 +292,8 @@
 
     function endInteraction(event) {
         if (!state.interaction || state.interaction.pointerId !== event.pointerId) return;
-        const changedLayout = state.interaction.type === "move" || state.interaction.type === "resize";
+        const changedLayout = ["move", "resize", "rotate"].includes(state.interaction.type);
+        state.interaction.element?.classList?.remove("rotating");
         state.interaction = null;
         viewport.classList.remove("panning");
         if (changedLayout) queueLayoutSave();
@@ -382,6 +420,20 @@
         });
         queueLayoutSave();
         window.setTimeout(fitContent, 30);
+    }
+
+    function rotateSelected(delta) {
+        const item = itemById(state.selectedId);
+        if (!item || item.item_type !== "file") return;
+        item.rotation = normalizeAngle((item.rotation || 0) + delta);
+        const element = itemsLayer.querySelector(`[data-item-id="${item.id}"]`);
+        if (element) {
+            setItemStyle(element, item);
+            element.classList.add("rotation-pulse");
+            window.setTimeout(() => element.classList.remove("rotation-pulse"), 220);
+        }
+        queueLayoutSave();
+        drawMinimap();
     }
 
     function updateEmptyState() {
@@ -680,6 +732,8 @@
     zoomLabel.addEventListener("click", () => centerZoom(1));
     app.querySelector("[data-fit-board]").addEventListener("click", fitContent);
     app.querySelector("[data-auto-arrange]").addEventListener("click", autoArrange);
+    app.querySelector("[data-rotate-left]").addEventListener("click", () => rotateSelected(-90));
+    app.querySelector("[data-rotate-right]").addEventListener("click", () => rotateSelected(90));
     app.querySelector("[data-add-note]").addEventListener("click", openNoteDialog);
     app.querySelector("[data-empty-add-note]").addEventListener("click", openNoteDialog);
     app.querySelector("[data-delete-selected]").addEventListener("click", deleteSelected);

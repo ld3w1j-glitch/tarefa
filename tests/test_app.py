@@ -97,6 +97,13 @@ class ApplicationFlowTest(unittest.TestCase):
             self.assertEqual((due.hour, due.minute, due.second), (23, 59, 59))
             self.assertEqual(database.execute("SELECT COUNT(*) FROM files").fetchone()[0], 2)
             self.assertEqual(database.execute("SELECT COUNT(*) FROM board_items WHERE item_type='file'").fetchone()[0], 2)
+            image_board_id = database.execute(
+                """
+                SELECT bi.id FROM board_items bi
+                JOIN files f ON f.id = bi.file_id
+                WHERE f.extension = 'png'
+                """
+            ).fetchone()[0]
 
         response = self.client.post(
             f"/tasks/{task_id}/notes",
@@ -116,11 +123,14 @@ class ApplicationFlowTest(unittest.TestCase):
 
         response = self.client.post(
             f"/tasks/{task_id}/board/layout",
-            json={"items": [{"id": note_id, "x": 550, "y": 430, "width": 300, "height": 210, "z_index": 10, "rotation": 0}]},
+            json={"items": [
+                {"id": note_id, "x": 550, "y": 430, "width": 300, "height": 210, "z_index": 10, "rotation": 0},
+                {"id": image_board_id, "x": 180, "y": 160, "width": 260, "height": 190, "z_index": 11, "rotation": 90},
+            ]},
             headers={"X-CSRF-Token": self.csrf()},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()["saved"], 1)
+        self.assertEqual(response.get_json()["saved"], 2)
 
         response = self.client.post(
             f"/tasks/{task_id}/board/strokes",
@@ -145,6 +155,7 @@ class ApplicationFlowTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Caneta".encode(), response.data)
         self.assertIn("Opacidade final".encode(), response.data)
+        self.assertIn(b"data-rotate-right", response.data)
         self.assertIn(b"gradient_intensity", response.data)
 
         with app.app_context():
@@ -154,6 +165,29 @@ class ApplicationFlowTest(unittest.TestCase):
             self.assertAlmostEqual(stroke["end_opacity"], 0.25)
             saved_note = database.execute("SELECT * FROM board_items WHERE id = ?", (note_id,)).fetchone()
             self.assertEqual(saved_note["x"], 550)
+            saved_image = database.execute("SELECT * FROM board_items WHERE id = ?", (image_board_id,)).fetchone()
+            self.assertEqual(saved_image["rotation"], 90)
+
+        response = self.client.post(
+            f"/tasks/{task_id}/status",
+            data={"csrf_token": self.csrf(), "status": "realizada"},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+
+        task_upload_folder = Path(os.environ["UPLOAD_DIR"]) / f"task_{task_id}"
+        self.assertTrue(task_upload_folder.exists())
+        response = self.client.post(
+            f"/tasks/{task_id}/delete",
+            data={"csrf_token": self.csrf()},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Tarefa realizada removida".encode(), response.data)
+        with app.app_context():
+            self.assertEqual(get_db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
+            self.assertEqual(get_db().execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)
+        self.assertFalse(task_upload_folder.exists())
 
 
 if __name__ == "__main__":

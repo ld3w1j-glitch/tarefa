@@ -9,6 +9,7 @@ Sistema web para equipes organizarem tarefas, arquivos, anotações e referênci
 - cadastro de usuários pelo administrador;
 - tarefas com título, descrição, solicitante, responsável e status;
 - estados **Em processo**, **Aguardando** e **Realizada**;
+- exclusão permanente de tarefas realizadas pelo administrador, com confirmação;
 - data de criação automática;
 - prazo automático para as 23h59 do último dia do mês da criação;
 - anotações da equipe com autor, data e horário;
@@ -17,6 +18,8 @@ Sistema web para equipes organizarem tarefas, arquivos, anotações e referênci
 - visualização de imagens e download protegido por login;
 - storyboard visual por tarefa, inspirado no fluxo do PureRef;
 - imagens, arquivos e notas adesivas que podem ser arrastados e redimensionados;
+- rotação livre das imagens por uma alça visual, com ajuste preciso de 15° usando Shift;
+- botões para girar a imagem 90° para a esquerda ou para a direita;
 - zoom, movimentação do painel, enquadramento e organização automática;
 - modo **Caneta**, que congela o conteúdo ao fundo e permite desenhar por cima;
 - pincel com cor, espessura e opacidade geral;

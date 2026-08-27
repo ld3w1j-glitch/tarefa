@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Tarefas · Arquivo de Tarefas{% endblock %}
 {% block content %}
-<main class="page-container">
+<main class="page-container dashboard-page">
     <header class="page-header dashboard-header">
         <div>
             <p class="eyebrow">PAINEL DA EQUIPE</p>
@@ -86,7 +86,15 @@
                     <strong>{{ task['due_at']|date_br }}</strong>
                     {% if task['status'] != 'realizada' and task['due_at'] < current_iso %}<span>Vencida</span>{% endif %}
                 </div>
-                <a class="icon-button board-shortcut" href="{{ url_for('task_board', task_id=task['id']) }}" title="Abrir storyboard" aria-label="Abrir storyboard">▧</a>
+                <div class="task-actions">
+                    <a class="icon-button board-shortcut" href="{{ url_for('task_board', task_id=task['id']) }}" title="Abrir storyboard" aria-label="Abrir storyboard">▧</a>
+                    {% if task['status'] == 'realizada' and current_user['role'] == 'admin' %}
+                    <form action="{{ url_for('delete_completed_task', task_id=task['id']) }}" method="post" data-confirm="Remover permanentemente esta tarefa realizada? Os arquivos, anotações e o storyboard também serão apagados.">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="icon-button delete-task-button" type="submit" title="Remover tarefa realizada" aria-label="Remover tarefa realizada">⌫</button>
+                    </form>
+                    {% endif %}
+                </div>
             </article>
             {% endfor %}
         </div>
