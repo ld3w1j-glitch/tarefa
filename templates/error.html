@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Erro {{ code }} · Arquivo de Tarefas{% endblock %}
+{% block content %}
+<main class="error-page">
+    <div class="error-code">{{ code }}</div>
+    <h1>Algo não saiu como esperado</h1>
+    <p>{{ message }}</p>
+    <a class="button button-primary" href="{{ url_for('dashboard') if current_user else url_for('login') }}">Voltar ao início</a>
+</main>
+{% endblock %}

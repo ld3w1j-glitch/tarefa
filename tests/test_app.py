@@ -1,0 +1,160 @@
+import calendar
+import io
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+
+TEST_ROOT = tempfile.TemporaryDirectory()
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+os.environ["DATA_DIR"] = TEST_ROOT.name
+os.environ["DATABASE_PATH"] = str(Path(TEST_ROOT.name) / "test.db")
+os.environ["UPLOAD_DIR"] = str(Path(TEST_ROOT.name) / "uploads")
+os.environ["SECRET_KEY"] = "test-secret-key"
+os.environ["COOKIE_SECURE"] = "0"
+
+from app import app, get_db  # noqa: E402
+
+
+class ApplicationFlowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        app.config.update(TESTING=True)
+        cls.client = app.test_client()
+
+    def csrf(self):
+        with self.client.session_transaction() as session:
+            return session["csrf_token"]
+
+    def test_complete_team_task_and_storyboard_flow(self):
+        response = self.client.get("/setup")
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            "/setup",
+            data={
+                "csrf_token": self.csrf(),
+                "name": "Administrador",
+                "email": "admin@example.com",
+                "password": "senha-segura",
+                "password_confirmation": "senha-segura",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Tarefas", response.data)
+
+        response = self.client.post(
+            "/users",
+            data={
+                "csrf_token": self.csrf(),
+                "name": "Ana Designer",
+                "email": "ana@example.com",
+                "password": "outra-senha",
+                "role": "member",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Ana Designer", response.data)
+
+        with app.app_context():
+            assignee_id = get_db().execute(
+                "SELECT id FROM users WHERE email = 'ana@example.com'"
+            ).fetchone()[0]
+
+        response = self.client.post(
+            "/tasks/new",
+            data={
+                "csrf_token": self.csrf(),
+                "title": "Storyboard da campanha",
+                "description": "Reunir as referencias visuais.",
+                "requester_name": "Ronaldo",
+                "assignee_id": str(assignee_id),
+                "status": "em_processo",
+                "files": [
+                    (io.BytesIO(b"fake-png-content"), "referencia.png"),
+                    (io.BytesIO(b"fake-xlsx-content"), "custos.xlsx"),
+                ],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Storyboard da campanha".encode(), response.data)
+        self.assertIn("Planilhas e Excel".encode(), response.data)
+
+        with app.app_context():
+            database = get_db()
+            task = database.execute("SELECT * FROM tasks").fetchone()
+            task_id = task["id"]
+            due = datetime.fromisoformat(task["due_at"])
+            self.assertEqual(due.day, calendar.monthrange(due.year, due.month)[1])
+            self.assertEqual((due.hour, due.minute, due.second), (23, 59, 59))
+            self.assertEqual(database.execute("SELECT COUNT(*) FROM files").fetchone()[0], 2)
+            self.assertEqual(database.execute("SELECT COUNT(*) FROM board_items WHERE item_type='file'").fetchone()[0], 2)
+
+        response = self.client.post(
+            f"/tasks/{task_id}/notes",
+            data={"csrf_token": self.csrf(), "body": "Usar a segunda referencia como base."},
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Usar a segunda referencia".encode(), response.data)
+
+        response = self.client.post(
+            f"/tasks/{task_id}/board/items/text",
+            json={"content": "Ideia principal", "color": "#fff1a8", "x": 400, "y": 300},
+            headers={"X-CSRF-Token": self.csrf()},
+        )
+        self.assertEqual(response.status_code, 200)
+        note_id = response.get_json()["id"]
+
+        response = self.client.post(
+            f"/tasks/{task_id}/board/layout",
+            json={"items": [{"id": note_id, "x": 550, "y": 430, "width": 300, "height": 210, "z_index": 10, "rotation": 0}]},
+            headers={"X-CSRF-Token": self.csrf()},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["saved"], 1)
+
+        response = self.client.post(
+            f"/tasks/{task_id}/board/strokes",
+            json={
+                "points": [[100, 100], [140, 130], [190, 170]],
+                "color": "#e4493f",
+                "end_color": "#3b82f6",
+                "gradient_enabled": True,
+                "gradient_angle": 45,
+                "gradient_intensity": 0.8,
+                "width": 12,
+                "opacity": 0.7,
+                "start_opacity": 1,
+                "end_opacity": 0.25,
+            },
+            headers={"X-CSRF-Token": self.csrf()},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.get_json()["id"], int)
+
+        response = self.client.get(f"/tasks/{task_id}/board")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Caneta".encode(), response.data)
+        self.assertIn("Opacidade final".encode(), response.data)
+        self.assertIn(b"gradient_intensity", response.data)
+
+        with app.app_context():
+            database = get_db()
+            stroke = database.execute("SELECT * FROM board_strokes").fetchone()
+            self.assertEqual(stroke["gradient_enabled"], 1)
+            self.assertAlmostEqual(stroke["end_opacity"], 0.25)
+            saved_note = database.execute("SELECT * FROM board_items WHERE id = ?", (note_id,)).fetchone()
+            self.assertEqual(saved_note["x"], 550)
+
+
+if __name__ == "__main__":
+    unittest.main()

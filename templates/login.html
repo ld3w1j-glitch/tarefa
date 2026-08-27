@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Entrar · Arquivo de Tarefas{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block content %}
+<main class="auth-layout">
+    <section class="auth-brand-panel">
+        <div class="auth-brand-content">
+            <div class="auth-logo"><span></span><span></span></div>
+            <p class="eyebrow light">TRABALHO ORGANIZADO</p>
+            <h1>Uma tarefa.<br>Todos os arquivos.<br>Um só lugar.</h1>
+            <p>Organize demandas, referências, anotações e storyboards com sua equipe.</p>
+        </div>
+        <div class="auth-orbit orbit-one"></div>
+        <div class="auth-orbit orbit-two"></div>
+    </section>
+    <section class="auth-form-panel">
+        <form class="auth-form" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p class="eyebrow">BEM-VINDO DE VOLTA</p>
+            <h2>Entre na sua conta</h2>
+            <p class="form-intro">Use o acesso criado pelo administrador da equipe.</p>
+
+            <label class="field">
+                <span>E-mail</span>
+                <input type="email" name="email" autocomplete="email" required autofocus placeholder="voce@empresa.com">
+            </label>
+            <label class="field">
+                <span>Senha</span>
+                <span class="password-field">
+                    <input type="password" name="password" autocomplete="current-password" required placeholder="Sua senha">
+                    <button type="button" class="password-toggle" data-password-toggle aria-label="Mostrar senha">Exibir</button>
+                </span>
+            </label>
+            <button class="button button-primary button-wide" type="submit">Entrar</button>
+        </form>
+    </section>
+</main>
+{% endblock %}

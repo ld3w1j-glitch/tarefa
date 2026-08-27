@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}Arquivo de Tarefas{% endblock %}</title>
+    <meta name="description" content="Gerenciador de tarefas, arquivos e storyboards para equipes.">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+    {% if current_user %}
+    <button class="mobile-menu-button" type="button" aria-label="Abrir menu" data-menu-toggle>
+        <span></span><span></span><span></span>
+    </button>
+    <aside class="sidebar" data-sidebar>
+        <a class="brand" href="{{ url_for('dashboard') }}" aria-label="Página inicial">
+            <span class="brand-mark"><span></span><span></span></span>
+            <span><strong>Arquivo</strong><small>de Tarefas</small></span>
+        </a>
+
+        <nav class="main-nav" aria-label="Navegação principal">
+            <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">
+                <span class="nav-icon">▦</span> Tarefas
+            </a>
+            <a class="nav-link {% if request.endpoint == 'new_task' %}active{% endif %}" href="{{ url_for('new_task') }}">
+                <span class="nav-icon">＋</span> Nova tarefa
+            </a>
+            {% if current_user['role'] == 'admin' %}
+            <a class="nav-link {% if request.endpoint == 'users' %}active{% endif %}" href="{{ url_for('users') }}">
+                <span class="nav-icon">♙</span> Equipe
+            </a>
+            {% endif %}
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="user-card">
+                <span class="avatar">{{ current_user['name'][0]|upper }}</span>
+                <span class="user-card-copy">
+                    <strong>{{ current_user['name'] }}</strong>
+                    <small>{{ 'Administrador' if current_user['role'] == 'admin' else 'Membro da equipe' }}</small>
+                </span>
+            </div>
+            <form action="{{ url_for('logout') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="text-button" type="submit">Sair da conta</button>
+            </form>
+        </div>
+    </aside>
+    <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+    {% endif %}
+
+    <div class="{% if current_user %}app-shell{% else %}public-shell{% endif %}">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="toast-stack" aria-live="polite">
+                {% for category, message in messages %}
+                <div class="toast toast-{{ category }}" data-toast>
+                    <span>{{ message }}</span>
+                    <button type="button" aria-label="Fechar aviso" data-toast-close>×</button>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+    </div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

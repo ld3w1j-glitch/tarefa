@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Storyboard · {{ task['title'] }}{% endblock %}
+{% block body_class %}board-mode{% endblock %}
+{% block content %}
+<main class="board-app" data-board-app>
+    <header class="board-topbar">
+        <div class="board-title-group">
+            <a class="board-back" href="{{ url_for('task_detail', task_id=task['id']) }}" aria-label="Voltar para a tarefa">←</a>
+            <div><small>STORYBOARD #{{ task['id'] }}</small><strong>{{ task['title'] }}</strong></div>
+        </div>
+
+        <div class="board-toolbar" role="toolbar" aria-label="Ferramentas do storyboard">
+            <div class="tool-group">
+                <button class="tool-button active" type="button" data-tool="select" title="Selecionar e mover (V)"><span>↖</span><small>Selecionar</small></button>
+                <button class="tool-button" type="button" data-tool="hand" title="Mover painel (H ou espaço)"><span>✋</span><small>Mão</small></button>
+                <button class="tool-button pen-button" type="button" data-tool="pen" title="Congelar o fundo e desenhar (P)"><span>✎</span><small>Caneta</small></button>
+            </div>
+            <div class="toolbar-divider"></div>
+            <div class="tool-group compact-tools">
+                <button class="tool-button icon-only" type="button" data-add-note title="Adicionar nota adesiva">＋□</button>
+                <button class="tool-button icon-only" type="button" data-auto-arrange title="Organizar automaticamente">▦</button>
+                <button class="tool-button icon-only" type="button" data-delete-selected title="Apagar nota selecionada">⌫</button>
+            </div>
+            <div class="toolbar-divider"></div>
+            <div class="tool-group compact-tools">
+                <button class="tool-button icon-only" type="button" data-zoom-out title="Diminuir zoom">−</button>
+                <button class="zoom-label" type="button" data-zoom-reset title="Restaurar zoom">100%</button>
+                <button class="tool-button icon-only" type="button" data-zoom-in title="Aumentar zoom">＋</button>
+                <button class="tool-button icon-only" type="button" data-fit-board title="Enquadrar conteúdo">⊡</button>
+            </div>
+        </div>
+
+        <div class="board-state-group">
+            <span class="save-state" data-save-state><i></i> Salvo</span>
+            <a class="button button-secondary small-button" href="{{ url_for('task_detail', task_id=task['id']) }}">Arquivos</a>
+        </div>
+    </header>
+
+    <section class="brush-panel" data-brush-panel hidden>
+        <div class="brush-panel-title"><span class="brush-preview" data-brush-preview></span><div><strong>Pincel</strong><small>O fundo está congelado</small></div></div>
+        <label class="brush-control color-control"><span>Cor inicial</span><input type="color" value="#e4493f" data-brush-color></label>
+        <label class="brush-control range-control"><span>Espessura <output data-width-output>6 px</output></span><input type="range" min="1" max="80" value="6" data-brush-width></label>
+        <label class="brush-control range-control"><span>Opacidade geral <output data-opacity-output>100%</output></span><input type="range" min="5" max="100" value="100" data-brush-opacity></label>
+        <button class="gradient-toggle" type="button" role="switch" aria-checked="false" data-gradient-toggle><span></span> Degradê</button>
+        <div class="gradient-controls" data-gradient-controls hidden>
+            <label class="brush-control color-control"><span>Cor final</span><input type="color" value="#3b82f6" data-brush-end-color></label>
+            <label class="brush-control range-control"><span>Opacidade inicial <output data-start-opacity-output>100%</output></span><input type="range" min="0" max="100" value="100" data-start-opacity></label>
+            <label class="brush-control range-control"><span>Opacidade final <output data-end-opacity-output>100%</output></span><input type="range" min="0" max="100" value="100" data-end-opacity></label>
+            <label class="brush-control range-control angle-control"><span>Direção <output data-angle-output>0°</output></span><span class="angle-row"><i data-angle-arrow>→</i><input type="range" min="0" max="359" value="0" data-gradient-angle></span></label>
+            <label class="brush-control range-control"><span>Intensidade <output data-intensity-output>100%</output></span><input type="range" min="0" max="100" value="100" data-gradient-intensity></label>
+        </div>
+        <button class="tool-button undo-stroke" type="button" data-undo-stroke title="Desfazer último traço"><span>↶</span> Desfazer traço</button>
+        <span class="pen-hint">Esc para sair da Caneta</span>
+    </section>
+
+    <div class="board-viewport" data-board-viewport tabindex="0" aria-label="Área do storyboard">
+        <div class="board-world" data-board-world>
+            <div class="board-items" data-board-items></div>
+            <canvas class="drawing-layer" width="6000" height="4000" data-drawing-layer aria-label="Camada de desenho"></canvas>
+        </div>
+        <div class="board-empty" data-board-empty hidden>
+            <span>▧</span><strong>Seu storyboard está vazio</strong><p>Adicione arquivos na tarefa ou crie uma nota adesiva.</p><button class="button button-primary" type="button" data-empty-add-note>Criar nota</button>
+        </div>
+        <div class="board-mode-indicator" data-mode-indicator><span>↖</span> Seleção</div>
+        <div class="board-minimap" data-minimap><canvas width="180" height="110"></canvas><span></span></div>
+    </div>
+
+    <dialog class="note-dialog" data-note-dialog>
+        <form method="dialog" data-note-form>
+            <header><div><p class="eyebrow">STORYBOARD</p><h2>Nova nota adesiva</h2></div><button type="button" data-close-note aria-label="Fechar">×</button></header>
+            <label class="field"><span>Texto da nota</span><textarea rows="5" maxlength="2000" required data-note-content placeholder="Escreva uma orientação, ideia ou lembrete..."></textarea></label>
+            <fieldset class="note-colors"><legend>Cor</legend>
+                <label><input type="radio" name="note_color" value="#fff1a8" checked><span style="--note-color:#fff1a8"></span></label>
+                <label><input type="radio" name="note_color" value="#ffd5c8"><span style="--note-color:#ffd5c8"></span></label>
+                <label><input type="radio" name="note_color" value="#ccefe8"><span style="--note-color:#ccefe8"></span></label>
+                <label><input type="radio" name="note_color" value="#dce6ff"><span style="--note-color:#dce6ff"></span></label>
+                <label><input type="radio" name="note_color" value="#eadcff"><span style="--note-color:#eadcff"></span></label>
+            </fieldset>
+            <footer><button class="button button-ghost" type="button" data-close-note>Cancelar</button><button class="button button-primary" type="submit">Adicionar ao painel</button></footer>
+        </form>
+    </dialog>
+
+    <script type="application/json" id="board-data">{{ {
+        'task_id': task['id'],
+        'csrf_token': csrf_token,
+        'items': board_items,
+        'strokes': board_strokes,
+        'urls': {
+            'layout': url_for('save_board_layout', task_id=task['id']),
+            'add_text': url_for('add_board_text', task_id=task['id']),
+            'delete_item': url_for('delete_board_item', task_id=task['id'], item_id=0),
+            'add_stroke': url_for('add_board_stroke', task_id=task['id']),
+            'delete_stroke': url_for('delete_board_stroke', task_id=task['id'], stroke_id=0)
+        }
+    }|tojson }}</script>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/board.js') }}" defer></script>{% endblock %}

@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Tarefas · Arquivo de Tarefas{% endblock %}
+{% block content %}
+<main class="page-container">
+    <header class="page-header dashboard-header">
+        <div>
+            <p class="eyebrow">PAINEL DA EQUIPE</p>
+            <h1>Tarefas</h1>
+            <p>Acompanhe o andamento e mantenha todo o material organizado.</p>
+        </div>
+        <a class="button button-primary" href="{{ url_for('new_task') }}"><span>＋</span> Criar tarefa</a>
+    </header>
+
+    <section class="summary-grid" aria-label="Resumo das tarefas">
+        <article class="summary-card summary-total">
+            <span class="summary-icon">▦</span>
+            <div><strong>{{ counts.get('total', 0) }}</strong><span>Total de tarefas</span></div>
+        </article>
+        <article class="summary-card summary-progress">
+            <span class="summary-icon">◔</span>
+            <div><strong>{{ counts.get('em_processo', 0) }}</strong><span>Em processo</span></div>
+        </article>
+        <article class="summary-card summary-waiting">
+            <span class="summary-icon">Ⅱ</span>
+            <div><strong>{{ counts.get('aguardando', 0) }}</strong><span>Aguardando</span></div>
+        </article>
+        <article class="summary-card summary-done">
+            <span class="summary-icon">✓</span>
+            <div><strong>{{ counts.get('realizada', 0) }}</strong><span>Realizadas</span></div>
+        </article>
+    </section>
+
+    <section class="surface task-surface">
+        <form class="filter-bar" method="get">
+            <label class="search-field">
+                <span aria-hidden="true">⌕</span>
+                <input type="search" name="q" value="{{ filters.q }}" placeholder="Buscar por tarefa ou solicitante" aria-label="Buscar tarefas">
+            </label>
+            <label class="compact-field">
+                <span>Status</span>
+                <select name="status">
+                    <option value="">Todos</option>
+                    {% for key, label in status_labels.items() %}
+                    <option value="{{ key }}" {% if filters.status == key %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="compact-field">
+                <span>Responsável</span>
+                <select name="assignee">
+                    <option value="">Toda a equipe</option>
+                    {% for user in users %}
+                    <option value="{{ user['id'] }}" {% if filters.assignee == user['id']|string %}selected{% endif %}>{{ user['name'] }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button class="button button-secondary" type="submit">Filtrar</button>
+            {% if filters.q or filters.status or filters.assignee %}
+            <a class="clear-filter" href="{{ url_for('dashboard') }}">Limpar</a>
+            {% endif %}
+        </form>
+
+        {% if tasks %}
+        <div class="task-list">
+            {% for task in tasks %}
+            <article class="task-row {% if task['status'] != 'realizada' and task['due_at'] < current_iso %}overdue{% endif %}">
+                <a class="task-row-main" href="{{ url_for('task_detail', task_id=task['id']) }}">
+                    <span class="task-status-dot status-{{ task['status'] }}"></span>
+                    <span class="task-copy">
+                        <span class="task-title-line">
+                            <strong>{{ task['title'] }}</strong>
+                            <span class="status-badge status-{{ task['status'] }}">{{ status_labels[task['status']] }}</span>
+                        </span>
+                        <span class="task-meta">
+                            <span>Solicitada por <b>{{ task['requester_name'] }}</b></span>
+                            <span>Responsável: <b>{{ task['assignee_name'] or 'Não definido' }}</b></span>
+                        </span>
+                    </span>
+                </a>
+                <div class="task-counts">
+                    <span title="Arquivos">▤ {{ task['file_count'] }}</span>
+                    <span title="Anotações">□ {{ task['note_count'] }}</span>
+                </div>
+                <div class="task-deadline">
+                    <small>Prazo</small>
+                    <strong>{{ task['due_at']|date_br }}</strong>
+                    {% if task['status'] != 'realizada' and task['due_at'] < current_iso %}<span>Vencida</span>{% endif %}
+                </div>
+                <a class="icon-button board-shortcut" href="{{ url_for('task_board', task_id=task['id']) }}" title="Abrir storyboard" aria-label="Abrir storyboard">▧</a>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <span class="empty-illustration"><i></i><i></i><i></i></span>
+            <h2>Nenhuma tarefa encontrada</h2>
+            <p>{% if filters.q or filters.status or filters.assignee %}Altere os filtros para procurar novamente.{% else %}Crie a primeira tarefa e reúna os arquivos da equipe.{% endif %}</p>
+            {% if not (filters.q or filters.status or filters.assignee) %}<a class="button button-primary" href="{{ url_for('new_task') }}">Criar primeira tarefa</a>{% endif %}
+        </div>
+        {% endif %}
+    </section>
+</main>
+{% endblock %}

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Editar' if task else 'Nova' }} tarefa · Arquivo de Tarefas{% endblock %}
+{% block content %}
+<main class="page-container narrow-container">
+    <header class="page-header">
+        <div>
+            <a class="back-link" href="{{ url_for('task_detail', task_id=task['id']) if task else url_for('dashboard') }}">← Voltar</a>
+            <p class="eyebrow">{{ 'ATUALIZAR DEMANDA' if task else 'NOVA DEMANDA' }}</p>
+            <h1>{{ 'Editar tarefa' if task else 'Criar tarefa' }}</h1>
+            <p>O prazo será automaticamente definido para o último dia deste mês.</p>
+        </div>
+    </header>
+
+    <form class="surface form-surface" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <section class="form-section">
+            <div class="section-heading"><span>01</span><div><h2>Informações da tarefa</h2><p>Dados principais para identificar a demanda.</p></div></div>
+            <label class="field">
+                <span>Título da tarefa <b>*</b></span>
+                <input type="text" name="title" required minlength="3" maxlength="160" value="{{ request.form.get('title', task['title'] if task else '') }}" placeholder="Ex.: Criar identidade visual da campanha">
+            </label>
+            <label class="field">
+                <span>Descrição</span>
+                <textarea name="description" rows="5" maxlength="5000" placeholder="Explique o objetivo, orientações e informações necessárias">{{ request.form.get('description', task['description'] if task else '') }}</textarea>
+            </label>
+        </section>
+
+        <section class="form-section">
+            <div class="section-heading"><span>02</span><div><h2>Responsáveis e andamento</h2><p>Registre quem solicitou e quem executará.</p></div></div>
+            <div class="form-grid three-columns">
+                <label class="field">
+                    <span>Quem passou a tarefa <b>*</b></span>
+                    <input type="text" name="requester_name" required maxlength="120" value="{{ request.form.get('requester_name', task['requester_name'] if task else '') }}" placeholder="Nome do solicitante">
+                </label>
+                <label class="field">
+                    <span>Responsável</span>
+                    {% set selected_assignee = request.form.get('assignee_id', task['assignee_id'] if task and task['assignee_id'] else '')|string %}
+                    <select name="assignee_id">
+                        <option value="">Ainda não definido</option>
+                        {% for user in users %}
+                        <option value="{{ user['id'] }}" {% if selected_assignee == user['id']|string %}selected{% endif %}>{{ user['name'] }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Status inicial</span>
+                    {% set selected_status = request.form.get('status', task['status'] if task else 'em_processo') %}
+                    <select name="status">
+                        {% for key, label in status_labels.items() %}
+                        <option value="{{ key }}" {% if selected_status == key %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <div class="deadline-notice">
+                <span>▣</span>
+                <div><strong>Prazo automático</strong><p>Será o último dia do mês em que a tarefa for criada, às 23h59.</p></div>
+            </div>
+        </section>
+
+        {% if not task %}
+        <section class="form-section">
+            <div class="section-heading"><span>03</span><div><h2>Arquivos iniciais</h2><p>Opcional. Eles serão classificados e entrarão no storyboard.</p></div></div>
+            <label class="upload-zone" data-upload-zone>
+                <input type="file" name="files" multiple data-file-input>
+                <span class="upload-icon">⇧</span>
+                <strong>Arraste arquivos aqui ou clique para escolher</strong>
+                <small>PNG, TXT, Excel, PSD, AI, vetores, documentos e outros formatos</small>
+            </label>
+            <div class="selected-files" data-selected-files></div>
+        </section>
+        {% endif %}
+
+        <footer class="form-actions">
+            <a class="button button-ghost" href="{{ url_for('task_detail', task_id=task['id']) if task else url_for('dashboard') }}">Cancelar</a>
+            <button class="button button-primary" type="submit">{{ 'Salvar alterações' if task else 'Criar tarefa' }}</button>
+        </footer>
+    </form>
+</main>
+{% endblock %}

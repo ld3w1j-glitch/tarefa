@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}{{ task['title'] }} · Arquivo de Tarefas{% endblock %}
+{% block content %}
+<main class="page-container task-detail-page">
+    <header class="task-detail-header">
+        <div class="task-heading-copy">
+            <a class="back-link" href="{{ url_for('dashboard') }}">← Todas as tarefas</a>
+            <div class="task-heading-line">
+                <span class="task-status-dot large status-{{ task['status'] }}"></span>
+                <div>
+                    <p class="eyebrow">TAREFA #{{ task['id'] }}</p>
+                    <h1>{{ task['title'] }}</h1>
+                </div>
+            </div>
+            <div class="task-heading-meta">
+                <span>Solicitada por <strong>{{ task['requester_name'] }}</strong></span>
+                <span>Criada por <strong>{{ task['creator_name'] }}</strong></span>
+                <span>Em <strong>{{ task['created_at']|date_br }}</strong></span>
+            </div>
+        </div>
+        <div class="task-header-actions">
+            <a class="button button-board" href="{{ url_for('task_board', task_id=task['id']) }}"><span>▧</span> Abrir storyboard</a>
+            <a class="button button-secondary" href="{{ url_for('edit_task', task_id=task['id']) }}">Editar tarefa</a>
+        </div>
+    </header>
+
+    <section class="task-overview-grid">
+        <article class="overview-card">
+            <small>Status atual</small>
+            <form action="{{ url_for('update_task_status', task_id=task['id']) }}" method="post" class="inline-status-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <select name="status" class="status-select status-{{ task['status'] }}" data-auto-submit>
+                    {% for key, label in status_labels.items() %}
+                    <option value="{{ key }}" {% if task['status'] == key %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </form>
+        </article>
+        <article class="overview-card">
+            <small>Responsável</small>
+            <div class="person-value"><span class="avatar small">{{ (task['assignee_name'] or '?')[0]|upper }}</span><strong>{{ task['assignee_name'] or 'Não definido' }}</strong></div>
+        </article>
+        <article class="overview-card {% if task['status'] != 'realizada' and task['due_at'] < current_iso %}danger-card{% endif %}">
+            <small>Prazo final</small>
+            <strong class="large-value">{{ task['due_at']|date_br }}</strong>
+            <span>{{ 'Prazo encerrado' if task['status'] != 'realizada' and task['due_at'] < current_iso else 'Até 23h59' }}</span>
+        </article>
+        <article class="overview-card">
+            <small>Material reunido</small>
+            <strong class="large-value">{{ files|length }} arquivo{{ '' if files|length == 1 else 's' }}</strong>
+            <span>{{ notes|length }} anotaç{{ 'ão' if notes|length == 1 else 'ões' }}</span>
+        </article>
+    </section>
+
+    <section class="surface detail-surface">
+        <div class="tabs" role="tablist" aria-label="Conteúdo da tarefa">
+            <button class="tab-button active" type="button" role="tab" data-tab-target="files">Arquivos <span>{{ files|length }}</span></button>
+            <button class="tab-button" type="button" role="tab" data-tab-target="notes">Anotações <span>{{ notes|length }}</span></button>
+            <button class="tab-button" type="button" role="tab" data-tab-target="details">Detalhes</button>
+        </div>
+
+        <div class="tab-panel active" data-tab-panel="files">
+            <div class="panel-heading split-heading">
+                <div><h2>Arquivos organizados</h2><p>O formato de cada arquivo é reconhecido automaticamente.</p></div>
+                <a class="storyboard-mini-link" href="{{ url_for('task_board', task_id=task['id']) }}">Organizar visualmente →</a>
+            </div>
+
+            <form class="compact-upload" action="{{ url_for('upload_files', task_id=task['id']) }}" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="upload-zone compact" data-upload-zone>
+                    <input type="file" name="files" multiple required data-file-input>
+                    <span class="upload-icon">⇧</span>
+                    <span><strong>Adicionar arquivos</strong><small>Arraste aqui ou clique para selecionar</small></span>
+                </label>
+                <div class="selected-files compact-list" data-selected-files></div>
+                <button class="button button-primary upload-submit" type="submit">Enviar selecionados</button>
+            </form>
+
+            {% if files %}
+            <div class="category-filter" role="tablist" aria-label="Filtrar arquivos">
+                <button class="category-pill active" type="button" data-category-filter="all">Todos <span>{{ files|length }}</span></button>
+                {% for category, items in grouped_files.items() if items %}
+                <button class="category-pill" type="button" data-category-filter="{{ category }}">{{ category_labels.get(category, category) }} <span>{{ items|length }}</span></button>
+                {% endfor %}
+            </div>
+
+            <div class="file-groups">
+                {% for category, items in grouped_files.items() if items %}
+                <section class="file-category" data-file-category="{{ category }}">
+                    <header><span class="file-type-icon type-{{ category }}">{{ (items[0]['extension'] or '?')[:3]|upper }}</span><div><h3>{{ category_labels.get(category, category) }}</h3><p>{{ items|length }} arquivo{{ '' if items|length == 1 else 's' }}</p></div></header>
+                    <div class="file-grid">
+                        {% for file in items %}
+                        <article class="file-card">
+                            <a class="file-card-main" href="{{ url_for('download_file', file_id=file['id']) }}">
+                                {% if file['extension']|lower in ['png','jpg','jpeg','gif','webp','bmp'] %}
+                                <span class="file-preview"><img src="{{ url_for('preview_file', file_id=file['id']) }}" alt="Prévia de {{ file['original_name'] }}" loading="lazy"></span>
+                                {% else %}
+                                <span class="file-preview file-placeholder type-{{ file['category'] }}"><b>{{ (file['extension'] or '?')[:4]|upper }}</b></span>
+                                {% endif %}
+                                <span class="file-info"><strong title="{{ file['original_name'] }}">{{ file['original_name'] }}</strong><small>{{ file['size_bytes']|filesize }} · {{ file['uploader_name'] }}</small></span>
+                                <span class="download-mark" title="Baixar">↓</span>
+                            </a>
+                            {% if current_user['role'] == 'admin' or current_user['id'] == file['uploaded_by'] %}
+                            <form action="{{ url_for('delete_file', file_id=file['id']) }}" method="post" data-confirm="Remover este arquivo da tarefa e do storyboard?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <button class="file-delete" type="submit" title="Remover arquivo" aria-label="Remover {{ file['original_name'] }}">×</button>
+                            </form>
+                            {% endif %}
+                        </article>
+                        {% endfor %}
+                    </div>
+                </section>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state compact-empty"><h3>Nenhum arquivo nesta tarefa</h3><p>Envie o primeiro material para ele ser classificado e adicionado ao storyboard.</p></div>
+            {% endif %}
+        </div>
+
+        <div class="tab-panel" data-tab-panel="notes" hidden>
+            <div class="panel-heading"><h2>Anotações da equipe</h2><p>Registre decisões, alterações e informações importantes.</p></div>
+            <form class="note-form" action="{{ url_for('add_note', task_id=task['id']) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <span class="avatar">{{ current_user['name'][0]|upper }}</span>
+                <label><span class="sr-only">Nova anotação</span><textarea name="body" maxlength="5000" rows="3" required placeholder="Escreva uma nova anotação..."></textarea></label>
+                <button class="button button-primary" type="submit">Adicionar</button>
+            </form>
+            <div class="note-timeline">
+                {% for note in notes %}
+                <article class="note-entry">
+                    <span class="avatar small">{{ note['author_name'][0]|upper }}</span>
+                    <div><header><strong>{{ note['author_name'] }}</strong><time>{{ note['created_at']|datetime_br }}</time></header><p>{{ note['body'] }}</p></div>
+                </article>
+                {% else %}
+                <div class="empty-state compact-empty"><h3>Ainda não há anotações</h3><p>Use o campo acima para registrar a primeira.</p></div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="tab-panel" data-tab-panel="details" hidden>
+            <div class="panel-heading"><h2>Descrição e datas</h2><p>Informações completas registradas na tarefa.</p></div>
+            <div class="details-grid">
+                <article class="description-card"><small>Descrição</small><p>{{ task['description'] or 'Nenhuma descrição foi adicionada.' }}</p></article>
+                <dl class="definition-list">
+                    <div><dt>Data de criação</dt><dd>{{ task['created_at']|datetime_br }}</dd></div>
+                    <div><dt>Última atualização</dt><dd>{{ task['updated_at']|datetime_br }}</dd></div>
+                    <div><dt>Data limite</dt><dd>{{ task['due_at']|datetime_br }}</dd></div>
+                    <div><dt>Conclusão</dt><dd>{{ task['completed_at']|datetime_br }}</dd></div>
+                </dl>
+            </div>
+        </div>
+    </section>
+</main>
+{% endblock %}
