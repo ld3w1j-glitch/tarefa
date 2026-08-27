@@ -91,6 +91,7 @@ class ApplicationFlowTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("Storyboard da campanha".encode(), response.data)
         self.assertIn("Planilhas e Excel".encode(), response.data)
+        self.assertIn("Excluir tarefa".encode(), response.data)
 
         with app.app_context():
             database = get_db()
@@ -195,22 +196,57 @@ class ApplicationFlowTest(unittest.TestCase):
             saved_image = database.execute("SELECT * FROM board_items WHERE id = ?", (image_board_id,)).fetchone()
             self.assertEqual(saved_image["rotation"], 90)
 
+        task_upload_folder = Path(os.environ["UPLOAD_DIR"]) / f"task_{task_id}"
+        self.assertTrue(task_upload_folder.exists())
+        response = self.client.get("/dashboard")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'title="Excluir tarefa"', response.data)
+
+        self.client.post("/logout", data={"csrf_token": self.csrf()}, follow_redirects=True)
         response = self.client.post(
-            f"/tasks/{task_id}/status",
-            data={"csrf_token": self.csrf(), "status": "realizada"},
+            "/login",
+            data={
+                "csrf_token": self.csrf(),
+                "email": "ana@example.com",
+                "password": "outra-senha",
+            },
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'title="Excluir tarefa"', response.data)
+        response = self.client.post(
+            f"/tasks/{task_id}/delete",
+            data={"csrf_token": self.csrf()},
+        )
+        self.assertEqual(response.status_code, 403)
+        with app.app_context():
+            self.assertIsNotNone(
+                get_db().execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            )
 
-        task_upload_folder = Path(os.environ["UPLOAD_DIR"]) / f"task_{task_id}"
-        self.assertTrue(task_upload_folder.exists())
+        self.client.post("/logout", data={"csrf_token": self.csrf()}, follow_redirects=True)
+        response = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf(),
+                "email": "admin@example.com",
+                "password": "senha-segura",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        with app.app_context():
+            self.assertEqual(
+                get_db().execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()[0],
+                "em_processo",
+            )
         response = self.client.post(
             f"/tasks/{task_id}/delete",
             data={"csrf_token": self.csrf()},
             follow_redirects=True,
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Tarefa realizada removida".encode(), response.data)
+        self.assertIn("Tarefa removida".encode(), response.data)
         with app.app_context():
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)

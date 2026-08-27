@@ -21,10 +21,10 @@
         <div class="task-header-actions">
             <a class="button button-board" href="{{ url_for('task_board', task_id=task['id']) }}"><span>▧</span> Abrir storyboard</a>
             <a class="button button-secondary" href="{{ url_for('edit_task', task_id=task['id']) }}">Editar tarefa</a>
-            {% if task['status'] == 'realizada' and current_user['role'] == 'admin' %}
-            <form action="{{ url_for('delete_completed_task', task_id=task['id']) }}" method="post" data-confirm="Remover permanentemente esta tarefa realizada? Os arquivos, anotações e o storyboard também serão apagados.">
+            {% if current_user['role'] == 'admin' %}
+            <form action="{{ url_for('delete_task', task_id=task['id']) }}" method="post" data-confirm="Excluir permanentemente esta tarefa? Os arquivos, anotações e o storyboard também serão apagados. Esta ação não poderá ser desfeita.">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="button button-danger" type="submit">Remover tarefa</button>
+                <button class="button button-danger" type="submit">Excluir tarefa</button>
             </form>
             {% endif %}
         </div>

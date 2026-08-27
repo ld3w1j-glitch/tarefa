@@ -88,10 +88,10 @@
                 </div>
                 <div class="task-actions">
                     <a class="icon-button board-shortcut" href="{{ url_for('task_board', task_id=task['id']) }}" title="Abrir storyboard" aria-label="Abrir storyboard">▧</a>
-                    {% if task['status'] == 'realizada' and current_user['role'] == 'admin' %}
-                    <form action="{{ url_for('delete_completed_task', task_id=task['id']) }}" method="post" data-confirm="Remover permanentemente esta tarefa realizada? Os arquivos, anotações e o storyboard também serão apagados.">
+                    {% if current_user['role'] == 'admin' %}
+                    <form action="{{ url_for('delete_task', task_id=task['id']) }}" method="post" data-confirm="Excluir permanentemente esta tarefa? Os arquivos, anotações e o storyboard também serão apagados. Esta ação não poderá ser desfeita.">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="icon-button delete-task-button" type="submit" title="Remover tarefa realizada" aria-label="Remover tarefa realizada">⌫</button>
+                        <button class="icon-button delete-task-button" type="submit" title="Excluir tarefa" aria-label="Excluir tarefa">⌫</button>
                     </form>
                     {% endif %}
                 </div>

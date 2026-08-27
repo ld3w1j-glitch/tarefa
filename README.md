@@ -9,7 +9,7 @@ Sistema web para equipes organizarem tarefas, arquivos, anotações e referênci
 - cadastro de usuários pelo administrador;
 - tarefas com título, descrição, solicitante, responsável e status;
 - estados **Em processo**, **Aguardando** e **Realizada**;
-- exclusão permanente de tarefas realizadas pelo administrador, com confirmação;
+- exclusão permanente de qualquer tarefa pelo administrador, com confirmação;
 - data de criação automática;
 - prazo automático para as 23h59 do último dia do mês da criação;
 - anotações da equipe com autor, data e horário;
