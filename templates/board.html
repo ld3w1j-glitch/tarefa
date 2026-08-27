@@ -45,6 +45,7 @@
             <button class="draw-tool" type="button" data-draw-tool="circle" title="Círculo" aria-label="Círculo">○</button>
             <button class="draw-tool" type="button" data-draw-tool="square" title="Quadrado" aria-label="Quadrado">□</button>
             <button class="draw-tool" type="button" data-draw-tool="arrow" title="Seta" aria-label="Seta">➜</button>
+            <button class="draw-tool" type="button" data-draw-tool="text" title="Adicionar texto" aria-label="Adicionar texto">T</button>
         </div>
         <label class="brush-control color-control"><span data-color-label>Cor inicial</span><input type="color" value="#e4493f" data-brush-color></label>
         <label class="brush-control range-control"><span>Espessura <output data-width-output>6 px</output></span><input type="range" min="1" max="80" value="6" data-brush-width></label>
@@ -58,7 +59,7 @@
             <label class="brush-control range-control"><span>Intensidade <output data-intensity-output>100%</output></span><input type="range" min="0" max="100" value="100" data-gradient-intensity></label>
         </div>
         <button class="tool-button undo-stroke" type="button" data-undo-stroke title="Desfazer último desenho"><span>↶</span> <b data-undo-label>Desfazer traço</b></button>
-        <span class="shape-layer-hint">Camada de formas separada</span>
+        <span class="annotation-layer-hint" data-layer-hint>Camada de formas separada</span>
         <span class="pen-hint">Esc para sair da Caneta</span>
     </section>
 
@@ -67,7 +68,13 @@
             <div class="board-items" data-board-items></div>
         </div>
         <svg class="shape-layer" data-shape-layer aria-label="Camada separada de formas" role="img"></svg>
+        <svg class="pen-text-layer" data-pen-text-layer aria-label="Camada separada de textos da Caneta" role="img"></svg>
         <canvas class="drawing-layer" width="1" height="1" data-drawing-layer aria-label="Camada de desenho em toda a área visível"></canvas>
+        <form class="pen-text-editor" data-pen-text-editor hidden>
+            <header><strong>Texto da Caneta</strong><button type="button" data-cancel-pen-text aria-label="Cancelar texto">×</button></header>
+            <textarea rows="3" maxlength="500" required data-pen-text-content placeholder="Digite o texto que ficará no board..."></textarea>
+            <footer><small>Ctrl + Enter para adicionar</small><button type="button" data-cancel-pen-text>Cancelar</button><button type="submit">Adicionar</button></footer>
+        </form>
         <aside class="image-menu" data-image-menu hidden aria-label="Informações e ações da imagem">
             <div class="image-menu-info"><strong data-image-name></strong><span data-image-meta></span></div>
             <div class="image-menu-actions">
@@ -106,6 +113,7 @@
         'items': board_items,
         'strokes': board_strokes,
         'shapes': board_shapes,
+        'pen_texts': board_pen_texts,
         'urls': {
             'layout': url_for('save_board_layout', task_id=task['id']),
             'add_text': url_for('add_board_text', task_id=task['id']),
@@ -113,7 +121,9 @@
             'add_stroke': url_for('add_board_stroke', task_id=task['id']),
             'delete_stroke': url_for('delete_board_stroke', task_id=task['id'], stroke_id=0),
             'add_shape': url_for('add_board_shape', task_id=task['id']),
-            'delete_shape': url_for('delete_board_shape', task_id=task['id'], shape_id=0)
+            'delete_shape': url_for('delete_board_shape', task_id=task['id'], shape_id=0),
+            'add_pen_text': url_for('add_board_pen_text', task_id=task['id']),
+            'delete_pen_text': url_for('delete_board_pen_text', task_id=task['id'], text_id=0)
         }
     }|tojson }}</script>
 </main>

@@ -25,6 +25,8 @@ Sistema web para equipes organizarem tarefas, arquivos, anotações e referênci
 - camada da Caneta cobrindo toda a área visível, independentemente do zoom ou da posição do painel;
 - círculo, quadrado e seta dentro da Caneta, escolhendo apenas a cor;
 - formas vetoriais persistentes em uma camada separada dos traços livres;
+- ferramenta de texto dentro da Caneta, com várias linhas, cor escolhida e posicionamento por clique;
+- textos da Caneta persistentes em uma camada própria, separada das formas e dos traços;
 - pincel com cor, espessura e opacidade geral;
 - degradê com cor inicial, cor final, direção de 0° a 360° e intensidade;
 - opacidade individual da cor inicial e da cor final;

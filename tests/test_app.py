@@ -172,13 +172,30 @@ class ApplicationFlowTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsInstance(response.get_json()["id"], int)
 
+        response = self.client.post(
+            f"/tasks/{task_id}/board/pen-texts",
+            json={
+                "content": "Revisar o título\ne a posição do logo",
+                "color": "#facc15",
+                "x": 14000,
+                "y": 9200,
+                "font_size": 180,
+            },
+            headers={"X-CSRF-Token": self.csrf()},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIsInstance(response.get_json()["id"], int)
+
         response = self.client.get(f"/tasks/{task_id}/board")
         self.assertEqual(response.status_code, 200)
         self.assertIn("Caneta".encode(), response.data)
         self.assertIn("Opacidade final".encode(), response.data)
         self.assertIn(b"data-rotate-right", response.data)
         self.assertIn(b'data-draw-tool="circle"', response.data)
+        self.assertIn(b'data-draw-tool="text"', response.data)
         self.assertIn("Camada separada de formas".encode(), response.data)
+        self.assertIn("Camada separada de textos da Caneta".encode(), response.data)
+        self.assertIn(b"data-pen-text-editor", response.data)
         self.assertIn(b"data-image-menu", response.data)
         self.assertIn(b"gradient_intensity", response.data)
 
@@ -191,6 +208,10 @@ class ApplicationFlowTest(unittest.TestCase):
             self.assertEqual(shape["shape_type"], "circle")
             self.assertEqual(shape["color"], "#22c55e")
             self.assertEqual(shape["x1"], 12000)
+            pen_text = database.execute("SELECT * FROM board_pen_texts").fetchone()
+            self.assertEqual(pen_text["content"], "Revisar o título\ne a posição do logo")
+            self.assertEqual(pen_text["color"], "#facc15")
+            self.assertEqual(pen_text["x"], 14000)
             saved_note = database.execute("SELECT * FROM board_items WHERE id = ?", (note_id,)).fetchone()
             self.assertEqual(saved_note["x"], 550)
             saved_image = database.execute("SELECT * FROM board_items WHERE id = ?", (image_board_id,)).fetchone()
@@ -251,6 +272,7 @@ class ApplicationFlowTest(unittest.TestCase):
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM board_shapes").fetchone()[0], 0)
+            self.assertEqual(get_db().execute("SELECT COUNT(*) FROM board_pen_texts").fetchone()[0], 0)
         self.assertFalse(task_upload_folder.exists())
 
 

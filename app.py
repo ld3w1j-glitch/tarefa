@@ -275,6 +275,20 @@ def init_db():
             FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
         );
 
+        CREATE TABLE IF NOT EXISTS board_pen_texts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            color TEXT NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            font_size REAL NOT NULL DEFAULT 24,
+            created_by INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+            FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
+        );
+
         CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
         CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
         CREATE INDEX IF NOT EXISTS idx_files_task ON files(task_id);
@@ -282,6 +296,7 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_board_items_task ON board_items(task_id);
         CREATE INDEX IF NOT EXISTS idx_board_strokes_task ON board_strokes(task_id);
         CREATE INDEX IF NOT EXISTS idx_board_shapes_task ON board_shapes(task_id);
+        CREATE INDEX IF NOT EXISTS idx_board_pen_texts_task ON board_pen_texts(task_id);
         """
     )
     database.commit()
@@ -910,6 +925,10 @@ def task_board(task_id):
         "SELECT * FROM board_shapes WHERE task_id = ? ORDER BY id",
         (task_id,),
     ).fetchall()
+    pen_texts = database.execute(
+        "SELECT * FROM board_pen_texts WHERE task_id = ? ORDER BY id",
+        (task_id,),
+    ).fetchall()
 
     board_items = []
     for row in rows:
@@ -937,6 +956,7 @@ def task_board(task_id):
         board_items=board_items,
         board_strokes=board_strokes,
         board_shapes=[dict(row) for row in shapes],
+        board_pen_texts=[dict(row) for row in pen_texts],
     )
 
 
@@ -1207,6 +1227,69 @@ def delete_board_shape(task_id, shape_id):
     task_or_404(task_id)
     cursor = get_db().execute(
         "DELETE FROM board_shapes WHERE id = ? AND task_id = ?", (shape_id, task_id)
+    )
+    get_db().commit()
+    if cursor.rowcount == 0:
+        abort(404)
+    return jsonify(ok=True)
+
+
+@app.post("/tasks/<int:task_id>/board/pen-texts")
+@login_required
+def add_board_pen_text(task_id):
+    task_or_404(task_id)
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content", "")).strip()
+    color = str(payload.get("color", "#e4493f"))
+    if not content or len(content) > 500:
+        return jsonify(error="Digite um texto de até 500 caracteres."), 400
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return jsonify(error="Cor do texto inválida."), 400
+    try:
+        x = float(payload.get("x", 0))
+        y = float(payload.get("y", 0))
+        font_size = max(4, min(400, float(payload.get("font_size", 24))))
+    except (TypeError, ValueError):
+        return jsonify(error="Posição do texto inválida."), 400
+    if not all(math.isfinite(value) for value in (x, y, font_size)):
+        return jsonify(error="Posição do texto inválida."), 400
+    x = round(max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, x)), 2)
+    y = round(max(-BOARD_COORD_LIMIT, min(BOARD_COORD_LIMIT, y)), 2)
+
+    cursor = get_db().execute(
+        """
+        INSERT INTO board_pen_texts
+            (task_id, content, color, x, y, font_size, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            task_id,
+            content,
+            color,
+            x,
+            y,
+            font_size,
+            g.user["id"],
+            to_db_datetime(now_local()),
+        ),
+    )
+    get_db().commit()
+    return jsonify(
+        id=cursor.lastrowid,
+        content=content,
+        color=color,
+        x=x,
+        y=y,
+        font_size=font_size,
+    )
+
+
+@app.post("/tasks/<int:task_id>/board/pen-texts/<int:text_id>/delete")
+@login_required
+def delete_board_pen_text(task_id, text_id):
+    task_or_404(task_id)
+    cursor = get_db().execute(
+        "DELETE FROM board_pen_texts WHERE id = ? AND task_id = ?", (text_id, task_id)
     )
     get_db().commit()
     if cursor.rowcount == 0:

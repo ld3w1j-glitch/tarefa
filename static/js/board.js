@@ -10,6 +10,7 @@
     const world = app.querySelector("[data-board-world]");
     const itemsLayer = app.querySelector("[data-board-items]");
     const shapeLayer = app.querySelector("[data-shape-layer]");
+    const penTextLayer = app.querySelector("[data-pen-text-layer]");
     const drawingCanvas = app.querySelector("[data-drawing-layer]");
     const context = drawingCanvas.getContext("2d");
     const emptyState = app.querySelector("[data-board-empty]");
@@ -27,6 +28,8 @@
     const imageMenuDownload = app.querySelector("[data-image-download]");
     const imageRotation = app.querySelector("[data-image-rotation]");
     const imageRotationOutput = app.querySelector("[data-image-rotation-output]");
+    const penTextEditor = app.querySelector("[data-pen-text-editor]");
+    const penTextContent = app.querySelector("[data-pen-text-content]");
 
     const MIN_SCALE = 0.12;
     const MAX_SCALE = 4;
@@ -34,6 +37,7 @@
         items: data.items.map(normalizeItem),
         strokes: data.strokes.map(normalizeStroke),
         shapes: (data.shapes || []).map(normalizeShape),
+        penTexts: (data.pen_texts || []).map(normalizePenText),
         mode: "select",
         drawTool: "freehand",
         selectedId: null,
@@ -41,6 +45,7 @@
         interaction: null,
         currentStroke: null,
         currentShape: null,
+        pendingPenTextPoint: null,
         layoutTimer: null,
         spacePressed: false,
         drawFrame: null,
@@ -89,6 +94,17 @@
         };
     }
 
+    function normalizePenText(entry) {
+        return {
+            ...entry,
+            id: entry.id ? Number(entry.id) : null,
+            x: Number(entry.x ?? 0),
+            y: Number(entry.y ?? 0),
+            font_size: Number(entry.font_size ?? 24),
+            content: String(entry.content || ""),
+        };
+    }
+
     function clamp(value, minimum, maximum) {
         return Math.max(minimum, Math.min(maximum, value));
     }
@@ -121,6 +137,8 @@
         world.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.scale})`;
         zoomLabel.textContent = `${Math.round(state.view.scale * 100)}%`;
         renderShapes();
+        renderPenTexts();
+        positionPenTextEditor();
         updateImageMenu();
         requestRedraw();
     }
@@ -411,6 +429,7 @@
         if (mode === "pen") {
             selectItem(null, false);
         } else {
+            closePenTextEditor();
             state.currentStroke = null;
             state.currentShape = null;
             renderShapes();
@@ -481,6 +500,19 @@
         };
     }
 
+    function penTextBounds(entry) {
+        const lines = wrapPenText(entry.content);
+        const longestLine = Math.max(1, ...lines.map((line) => line.length));
+        const width = Math.max(entry.font_size, longestLine * entry.font_size * 0.6);
+        const height = Math.max(entry.font_size, lines.length * entry.font_size * 1.25);
+        return {
+            minimumX: entry.x,
+            minimumY: entry.y,
+            maximumX: entry.x + width,
+            maximumY: entry.y + height,
+        };
+    }
+
     function contentBounds() {
         let minimumX = Infinity, minimumY = Infinity, maximumX = -Infinity, maximumY = -Infinity;
         state.items.forEach((item) => {
@@ -497,6 +529,13 @@
         }));
         state.shapes.forEach((shape) => {
             const bounds = shapeBounds(shape);
+            minimumX = Math.min(minimumX, bounds.minimumX);
+            minimumY = Math.min(minimumY, bounds.minimumY);
+            maximumX = Math.max(maximumX, bounds.maximumX);
+            maximumY = Math.max(maximumY, bounds.maximumY);
+        });
+        state.penTexts.forEach((entry) => {
+            const bounds = penTextBounds(entry);
             minimumX = Math.min(minimumX, bounds.minimumX);
             minimumY = Math.min(minimumY, bounds.minimumY);
             maximumX = Math.max(maximumX, bounds.maximumX);
@@ -553,7 +592,7 @@
     }
 
     function updateEmptyState() {
-        emptyState.hidden = state.items.length > 0 || state.strokes.length > 0 || state.shapes.length > 0;
+        emptyState.hidden = state.items.length > 0 || state.strokes.length > 0 || state.shapes.length > 0 || state.penTexts.length > 0;
     }
 
     function drawMinimap() {
@@ -592,6 +631,13 @@
         }));
         [...state.shapes, ...(state.currentShape ? [state.currentShape] : [])].forEach((shape) => {
             const bounds = shapeBounds(shape);
+            minimumX = Math.min(minimumX, bounds.minimumX);
+            minimumY = Math.min(minimumY, bounds.minimumY);
+            maximumX = Math.max(maximumX, bounds.maximumX);
+            maximumY = Math.max(maximumY, bounds.maximumY);
+        });
+        state.penTexts.forEach((entry) => {
+            const bounds = penTextBounds(entry);
             minimumX = Math.min(minimumX, bounds.minimumX);
             minimumY = Math.min(minimumY, bounds.minimumY);
             maximumX = Math.max(maximumX, bounds.maximumX);
@@ -661,6 +707,13 @@
                 minimapContext.arc(endX, endY, 2, 0, Math.PI * 2);
                 minimapContext.fill();
             }
+            minimapContext.restore();
+        });
+        state.penTexts.forEach((entry) => {
+            minimapContext.save();
+            minimapContext.fillStyle = entry.color || "#e4493f";
+            minimapContext.font = "bold 6px sans-serif";
+            minimapContext.fillText("T", mapX(entry.x), mapY(entry.y) + 5);
             minimapContext.restore();
         });
         minimapViewport.style.left = `${clamp(mapX(visible.left), 0, width)}px`;
@@ -794,6 +847,129 @@
         };
     }
 
+    function wrapPenText(content, maximumCharacters = 34) {
+        const lines = [];
+        String(content || "").split(/\r?\n/).forEach((paragraph) => {
+            const words = paragraph.trim().split(/\s+/).filter(Boolean);
+            if (!words.length) {
+                lines.push("");
+                return;
+            }
+            let current = "";
+            words.forEach((word) => {
+                while (word.length > maximumCharacters) {
+                    if (current) {
+                        lines.push(current);
+                        current = "";
+                    }
+                    lines.push(word.slice(0, maximumCharacters));
+                    word = word.slice(maximumCharacters);
+                }
+                const candidate = current ? `${current} ${word}` : word;
+                if (candidate.length > maximumCharacters && current) {
+                    lines.push(current);
+                    current = word;
+                } else {
+                    current = candidate;
+                }
+            });
+            if (current) lines.push(current);
+        });
+        return lines.slice(0, 24);
+    }
+
+    function renderPenTexts() {
+        const rect = viewport.getBoundingClientRect();
+        penTextLayer.setAttribute("viewBox", `0 0 ${Math.max(1, rect.width)} ${Math.max(1, rect.height)}`);
+        penTextLayer.replaceChildren();
+        state.penTexts.forEach((entry) => {
+            const point = screenPoint(entry.x, entry.y);
+            const fontSize = clamp(entry.font_size * state.view.scale, 12, 96);
+            const text = svgElement("text", {
+                x: point.x,
+                y: point.y + fontSize,
+                fill: entry.color || "#e4493f",
+                stroke: "#172127",
+                "stroke-opacity": 0.55,
+                "stroke-width": Math.max(2, fontSize * 0.08),
+                "paint-order": "stroke",
+                "stroke-linejoin": "round",
+                "font-size": fontSize,
+                "font-family": "Inter, Arial, sans-serif",
+                "font-weight": 750,
+            });
+            wrapPenText(entry.content).forEach((line, index) => {
+                const span = svgElement("tspan", { x: point.x, dy: index === 0 ? 0 : "1.24em" });
+                span.textContent = line || " ";
+                text.append(span);
+            });
+            penTextLayer.append(text);
+        });
+    }
+
+    function positionPenTextEditor() {
+        if (penTextEditor.hidden || !state.pendingPenTextPoint) return;
+        const viewportRect = viewport.getBoundingClientRect();
+        const point = screenPoint(state.pendingPenTextPoint.x, state.pendingPenTextPoint.y);
+        const editorWidth = penTextEditor.offsetWidth;
+        const editorHeight = penTextEditor.offsetHeight;
+        const maximumLeft = Math.max(8, viewportRect.width - editorWidth - 8);
+        const maximumTop = Math.max(8, viewportRect.height - editorHeight - 8);
+        const preferredTop = point.y + 12 + editorHeight <= viewportRect.height - 8
+            ? point.y + 12
+            : point.y - editorHeight - 12;
+        penTextEditor.style.left = `${clamp(point.x + 12, 8, maximumLeft)}px`;
+        penTextEditor.style.top = `${clamp(preferredTop, 8, maximumTop)}px`;
+    }
+
+    function closePenTextEditor() {
+        penTextEditor.hidden = true;
+        state.pendingPenTextPoint = null;
+        penTextContent.value = "";
+        viewport.focus({ preventScroll: true });
+    }
+
+    function openPenTextEditor(point) {
+        state.pendingPenTextPoint = {
+            x: point.x,
+            y: point.y,
+            font_size: clamp(24 / state.view.scale, 4, 400),
+        };
+        penTextContent.value = "";
+        penTextEditor.hidden = false;
+        positionPenTextEditor();
+        window.setTimeout(() => penTextContent.focus(), 20);
+    }
+
+    async function addPenText() {
+        const content = penTextContent.value.trim();
+        const point = state.pendingPenTextPoint;
+        if (!content || !point) return;
+        const created = normalizePenText({
+            ...point,
+            content,
+            color: brush.color.value,
+        });
+        closePenTextEditor();
+        state.penTexts.push(created);
+        renderPenTexts();
+        updateEmptyState();
+        requestRedraw();
+        markSaving();
+        try {
+            const result = await api(data.urls.add_pen_text, { method: "POST", body: JSON.stringify(created) });
+            Object.assign(created, normalizePenText(result));
+            markSaved();
+        } catch (error) {
+            state.penTexts = state.penTexts.filter((entry) => entry !== created);
+            renderPenTexts();
+            updateEmptyState();
+            requestRedraw();
+            markSaveError();
+            window.alert(error.message);
+        }
+    }
+
     function hexToRgb(hex) {
         const value = hex.replace("#", "");
         return {
@@ -900,6 +1076,7 @@
     const drawToolLabel = app.querySelector("[data-draw-tool-label]");
     const colorLabel = app.querySelector("[data-color-label]");
     const undoLabel = app.querySelector("[data-undo-label]");
+    const layerHint = app.querySelector("[data-layer-hint]");
 
     function gradientEnabled() {
         return brush.gradientToggle.getAttribute("aria-checked") === "true";
@@ -920,7 +1097,8 @@
     }
 
     function setDrawTool(tool) {
-        if (!["freehand", "circle", "square", "arrow"].includes(tool)) return;
+        if (!["freehand", "circle", "square", "arrow", "text"].includes(tool)) return;
+        closePenTextEditor();
         state.drawTool = tool;
         state.currentStroke = null;
         state.currentShape = null;
@@ -929,12 +1107,14 @@
             circle: "Círculo",
             square: "Quadrado",
             arrow: "Seta",
+            text: "Texto",
         };
         drawToolButtons.forEach((button) => button.classList.toggle("active", button.dataset.drawTool === tool));
-        brushPanel.classList.toggle("shape-mode", tool !== "freehand");
+        brushPanel.classList.toggle("annotation-mode", tool !== "freehand");
         drawToolLabel.textContent = labels[tool];
-        colorLabel.textContent = tool === "freehand" ? "Cor inicial" : "Cor da forma";
-        undoLabel.textContent = tool === "freehand" ? "Desfazer traço" : "Desfazer forma";
+        colorLabel.textContent = tool === "freehand" ? "Cor inicial" : tool === "text" ? "Cor do texto" : "Cor da forma";
+        undoLabel.textContent = tool === "freehand" ? "Desfazer traço" : tool === "text" ? "Desfazer texto" : "Desfazer forma";
+        layerHint.textContent = tool === "text" ? "Clique no board · camada de texto separada" : "Camada de formas separada";
         brush.gradientControls.hidden = tool !== "freehand" || !gradientEnabled();
         renderShapes();
         requestRedraw();
@@ -956,6 +1136,7 @@
         brush.preview.style.height = `${previewSize}px`;
         brush.preview.style.opacity = "1";
         brush.preview.style.borderRadius = state.drawTool === "square" ? "5px" : "50%";
+        brush.preview.textContent = state.drawTool === "text" ? "T" : "";
         brush.preview.style.background = state.drawTool === "freehand" && gradientEnabled()
             ? `linear-gradient(${Number(brush.angle.value) + 90}deg, ${rgba(brush.color.value, startAlpha)}, ${rgba(brush.endColor.value, endAlpha)})`
             : rgba(brush.color.value, state.drawTool === "freehand" ? startAlpha : 1);
@@ -965,7 +1146,10 @@
         if (state.mode !== "pen" || state.spacePressed || event.button !== 0) return;
         event.preventDefault();
         const point = worldPoint(event.clientX, event.clientY);
-        if (state.drawTool === "freehand") {
+        if (state.drawTool === "text") {
+            openPenTextEditor(point);
+            return;
+        } else if (state.drawTool === "freehand") {
             state.currentStroke = { ...brushSettings(), points: [[point.x, point.y]], pointerId: event.pointerId };
         } else {
             state.currentShape = {
@@ -1063,7 +1247,34 @@
             requestRedraw();
             return;
         }
-        if (state.drawTool !== "freehand") {
+        if (state.drawTool === "text") {
+            if (!penTextEditor.hidden) {
+                closePenTextEditor();
+                return;
+            }
+            const entry = state.penTexts[state.penTexts.length - 1];
+            if (!entry) return;
+            state.penTexts.pop();
+            renderPenTexts();
+            requestRedraw();
+            updateEmptyState();
+            if (!entry.id) return;
+            const url = data.urls.delete_pen_text.replace(/\/0\/delete$/, `/${entry.id}/delete`);
+            markSaving();
+            try {
+                await api(url, { method: "POST", body: "{}" });
+                markSaved();
+            } catch (error) {
+                state.penTexts.push(entry);
+                renderPenTexts();
+                requestRedraw();
+                updateEmptyState();
+                markSaveError();
+                window.alert(error.message);
+            }
+            return;
+        }
+        if (["circle", "square", "arrow"].includes(state.drawTool)) {
             const shape = state.shapes[state.shapes.length - 1];
             if (!shape) return;
             state.shapes.pop();
@@ -1080,6 +1291,7 @@
                 state.shapes.push(shape);
                 renderShapes();
                 requestRedraw();
+                updateEmptyState();
                 markSaveError();
                 window.alert(error.message);
             }
@@ -1103,6 +1315,8 @@
         } catch (error) {
             state.strokes.push(stroke);
             requestRedraw();
+            updateEmptyState();
+            markSaveError();
             window.alert(error.message);
         }
     }
@@ -1153,6 +1367,22 @@
     app.querySelector("[data-delete-selected]").addEventListener("click", deleteSelected);
     app.querySelector("[data-undo-stroke]").addEventListener("click", undoStroke);
     drawToolButtons.forEach((button) => button.addEventListener("click", () => setDrawTool(button.dataset.drawTool)));
+
+    penTextEditor.addEventListener("pointerdown", (event) => event.stopPropagation());
+    penTextEditor.addEventListener("submit", (event) => {
+        event.preventDefault();
+        addPenText();
+    });
+    app.querySelectorAll("[data-cancel-pen-text]").forEach((button) => button.addEventListener("click", closePenTextEditor));
+    penTextContent.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closePenTextEditor();
+        } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            penTextEditor.requestSubmit();
+        }
+    });
 
     imageMenu.addEventListener("pointerdown", (event) => event.stopPropagation());
     app.querySelector("[data-image-menu-close]").addEventListener("click", () => selectItem(null, false));
@@ -1226,10 +1456,11 @@
     resizeDrawingCanvas();
     renderItems();
     renderShapes();
+    renderPenTexts();
     setDrawTool("freehand");
     requestRedraw();
     window.requestAnimationFrame(() => {
-        if (state.items.length || state.strokes.length || state.shapes.length) fitContent();
+        if (state.items.length || state.strokes.length || state.shapes.length || state.penTexts.length) fitContent();
         else applyView();
     });
 })();
